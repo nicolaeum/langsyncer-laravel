@@ -1,0 +1,62 @@
+{
+    "name": "langsyncer/laravel",
+    "description": "Laravel translations managed in LangSyncer: sync, live updates and a code scanner for hardcoded text",
+    "keywords": [
+        "laravel",
+        "translations",
+        "localization",
+        "i18n",
+        "translation",
+        "langsyncer"
+    ],
+    "homepage": "https://langsyncer.com",
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Headwires",
+            "email": "info@headwires.com"
+        }
+    ],
+    "support": {
+        "docs": "https://langsyncer.com/documentation",
+        "issues": "https://github.com/nicolaeum/langsyncer-laravel/issues",
+        "source": "https://github.com/nicolaeum/langsyncer-laravel"
+    },
+    "require": {
+        "php": "^8.2",
+        "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/http": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/console": "^10.0|^11.0|^12.0|^13.0",
+        "guzzlehttp/guzzle": "^7.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^9.0",
+        "pestphp/pest": "^3.0",
+        "pestphp/pest-plugin-laravel": "^3.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Headwires\\TranslatorClient\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Headwires\\TranslatorClient\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Headwires\\TranslatorClient\\TranslatorClientServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}
