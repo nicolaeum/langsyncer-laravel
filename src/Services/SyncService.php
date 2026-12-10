@@ -2,6 +2,7 @@
 
 namespace Headwires\TranslatorClient\Services;
 
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -188,6 +189,10 @@ class SyncService
         if (!File::exists(dirname($path))) {
             File::makeDirectory(dirname($path), 0755, true);
         }
+
+        // LangSyncer stores keys in dot notation ('points.rules'); a lang file
+        // nests them, so __('home.points') still returns the whole list
+        $data = Arr::undot($data);
 
         // Merge with existing if strategy is 'merge'
         if ($this->strategy === 'merge' && File::exists($path)) {

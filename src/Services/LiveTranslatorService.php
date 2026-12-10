@@ -3,6 +3,7 @@
 namespace Headwires\TranslatorClient\Services;
 
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
@@ -46,13 +47,15 @@ class LiveTranslatorService implements TranslatorServiceInterface
         if ($ttl === 0) {
             // Rely only on webhooks (cache forever)
             return $this->cache->rememberForever($cacheKey, function () use ($locale, $group) {
-                return $this->fetchFromCdn($locale, $group);
+                return Arr::undot($this->fetchFromCdn($locale, $group));
             });
         }
 
         // Cache with TTL as fallback if webhooks fail
+        // LangSyncer stores keys in dot notation; Laravel expects the group
+        // nested, so __('home.points') returns the whole list
         return $this->cache->remember($cacheKey, $ttl, function () use ($locale, $group) {
-            return $this->fetchFromCdn($locale, $group);
+            return Arr::undot($this->fetchFromCdn($locale, $group));
         });
     }
 
