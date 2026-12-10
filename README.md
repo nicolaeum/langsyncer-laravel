@@ -29,19 +29,25 @@ php artisan vendor:publish --tag=translator-client-config
 
 ## Quick Start
 
-Add to your `.env`:
+Delivering translations needs a LangSyncer plan with **CDN distribution**.
 
-```env
-CLI_TRANSLATOR_API_KEY=your-api-key-from-langsyncer
-```
+1. In LangSyncer, click **Manage** on your project and open the **API Key & CDN** tab. Copy the API key and the `CLI_TRANSLATOR_CDN_URL=...` line into your `.env`:
 
-Sync translations:
+   ```env
+   CLI_TRANSLATOR_API_KEY=lh_proj_...
+   CLI_TRANSLATOR_CDN_URL=...
+   CLI_TRANSLATOR_CLIENT_MODE=static   # or live
+   ```
 
-```bash
-php artisan translator:sync
-```
+2. Download the published translations into `lang/`:
 
-Done! Use Laravel's translation helpers as usual:
+   ```bash
+   php artisan translator:sync
+   ```
+
+3. In the project's **Webhooks** tab, add `https://your-app.com/api/translator/webhook` with the **Translations published** event, so every publish reaches your app within seconds.
+
+Use Laravel's translation helpers as usual:
 
 ```php
 {{ __('messages.welcome') }}
@@ -64,7 +70,7 @@ Done! Use Laravel's translation helpers as usual:
 
 #### Static Mode (Default)
 
-Translations saved as PHP files in `resources/lang/`. Best for production.
+Translations written as PHP files in your app's `lang/` directory (`lang_path()`), one per group. The publish webhook rewrites them.
 
 ```env
 CLI_TRANSLATOR_CLIENT_MODE=static
@@ -278,9 +284,9 @@ php artisan translator:sync --project=package
 
 ## Webhooks
 
-The package automatically registers a webhook endpoint at `/api/translator/webhook`. Configure this URL in your LangSyncer project settings.
+The package automatically registers a webhook endpoint at `/api/translator/webhook`. Add your app's URL with that path in the project's **Webhooks** tab in LangSyncer. It must be reachable from the internet over HTTPS.
 
-When translations are published in LangSyncer, the webhook triggers an automatic sync.
+When you publish, LangSyncer calls it: static mode runs `translator:sync`, live mode clears the translation cache. Calls are signed with a secret carried inside your API key, so there is nothing else to configure.
 
 Customize the route:
 
@@ -322,7 +328,7 @@ protected function schedule(Schedule $schedule)
 After syncing (static mode):
 
 ```
-resources/lang/
+lang/
 ├── en/
 │   ├── messages.php      # Managed by LangSyncer
 │   ├── auth.php          # Managed by LangSyncer
@@ -333,7 +339,9 @@ resources/lang/
     └── custom.php
 ```
 
-> **Note**: Synced files include a warning header. Create separate files for local-only translations.
+> **Note**: Synced files include a warning header, and a sync writes them again if they are edited or deleted. Create separate files for local-only translations, or use the `merge` strategy.
+
+Full guide: [Getting Started with LangSyncer for Laravel](https://langsyncer.com/documentation/getting-started).
 
 ## License
 
