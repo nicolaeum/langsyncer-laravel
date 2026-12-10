@@ -122,7 +122,7 @@ class TranslatorClientService
         $url = "{$cdnUrl}/{$apiKey}/manifest.json";
 
         $response = Http::timeout($timeout)
-            ->withHeaders(['User-Agent' => 'HeadwiresTranslatorClient/1.0'])
+            ->withHeaders(['User-Agent' => 'LangSyncerLaravel/2.0'])
             ->get($url);
 
         if ($response->failed()) {
@@ -143,7 +143,7 @@ class TranslatorClientService
         $url = "{$cdnUrl}/{$apiKey}/{$locale}.json";
 
         $response = Http::timeout($timeout)
-            ->withHeaders(['User-Agent' => 'HeadwiresTranslatorClient/1.0'])
+            ->withHeaders(['User-Agent' => 'LangSyncerLaravel/2.0'])
             ->get($url);
 
         if ($response->failed()) {
