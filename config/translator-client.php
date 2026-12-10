@@ -8,7 +8,7 @@ return [
     |
     | Define the projects to sync translations from. Each project has:
     | - name: A unique identifier for the project (used with --project option)
-    | - api_key: The project's API key from Headwires Translator
+    | - api_key: The project's API key from LangSyncer
     | - path: Where to store translation files (absolute path)
     | - scan_paths: Paths to scan for hardcoded strings (used by translator:scan)
     |
@@ -103,7 +103,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Webhook endpoint for receiving translation update notifications.
-    | Each project in Headwires Translator should have a webhook configured
+    | Each project in LangSyncer should have a webhook configured
     | pointing to this endpoint. The webhook payload includes the api_key
     | to identify which project was updated.
     |

@@ -242,7 +242,7 @@ class SyncService
  * AUTO-GENERATED FILE - DO NOT EDIT MANUALLY
  *
  * This translation file is automatically generated and managed by
- * Headwires Translator Client (https://translator.headwires.com)
+ * langsyncer/laravel (https://github.com/nicolaeum/langsyncer-laravel)
  *
  * Any manual changes to this file will be OVERWRITTEN on the next sync.
  *

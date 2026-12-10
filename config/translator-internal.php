@@ -12,10 +12,10 @@
 return [
     /*
     |--------------------------------------------------------------------------
-    | Headwires Translator API URL
+    | LangSyncer API URL
     |--------------------------------------------------------------------------
     |
-    | The base URL for the Headwires Translator API. This is used by the
+    | The base URL for the LangSyncer API. This is used by the
     | scanner to send candidates for analysis and storage.
     |
     | Override via CLI_TRANSLATOR_API_URL in .env for local development.
