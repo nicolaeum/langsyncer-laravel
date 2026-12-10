@@ -24,7 +24,7 @@ class StaticTranslatorService implements TranslatorServiceInterface
         // Get lang path from first project in config, or use Laravel's default
         $projects = config('translator-client.projects', []);
         $defaultProject = $projects[0] ?? null;
-        $this->langPath = $defaultProject['path'] ?? resource_path('lang');
+        $this->langPath = $defaultProject['path'] ?? lang_path();
     }
 
     /**

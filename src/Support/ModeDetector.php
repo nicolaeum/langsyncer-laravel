@@ -50,7 +50,7 @@ class ModeDetector
 
             // On traditional servers: prefer live, but allow static
             // Check if user has explicitly set up for static mode
-            $hasLangFiles = is_dir(resource_path('lang')) &&
+            $hasLangFiles = is_dir(lang_path()) &&
                            count(glob(resource_path('lang/*/*.php'))) > 0;
 
             // If no lang files exist, assume live mode

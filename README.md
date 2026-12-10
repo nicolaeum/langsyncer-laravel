@@ -258,7 +258,7 @@ Configure multiple projects in `config/translator-client.php`:
     [
         'name' => 'main',
         'api_key' => env('CLI_TRANSLATOR_API_KEY'),
-        'path' => resource_path('lang'),
+        'path' => lang_path(),
         'scan_paths' => ['resources/views', 'app'],
     ],
     [

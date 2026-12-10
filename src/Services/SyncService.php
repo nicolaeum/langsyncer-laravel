@@ -68,14 +68,16 @@ class SyncService
         $remoteChecksum = $fileData['checksum'] ?? null;
         $localChecksum = $this->getLocalChecksum($apiKey, $locale);
 
-        if (!$force && $localChecksum === $remoteChecksum) {
-            return 0; // Up to date
+        // Up to date only while the files the last sync wrote are untouched:
+        // a deleted or edited file is written again
+        if (!$force && $localChecksum === $remoteChecksum && $this->localFilesIntact($apiKey, $locale)) {
+            return 0;
         }
 
         // Fetch and save translations
         $translations = $this->fetchLocale($apiKey, $locale);
-        $this->saveTranslations($locale, $translations, $basePath, $apiKey);
-        $this->saveLocaleMetadata($apiKey, $locale, $fileData);
+        $files = $this->saveTranslations($locale, $translations, $basePath, $apiKey);
+        $this->saveLocaleMetadata($apiKey, $locale, $fileData, $files);
 
         return $this->countKeys($translations);
     }
@@ -114,13 +116,14 @@ class SyncService
 
     /**
      * Save translations to files.
+     *
+     * @return array<int, string> The paths written
      */
-    public function saveTranslations(string $locale, array $translations, string $basePath, string $apiKey): void
+    public function saveTranslations(string $locale, array $translations, string $basePath, string $apiKey): array
     {
         // Check if v2 format (has 'project' and/or 'global' keys)
         if (isset($translations['project']) || isset($translations['global'])) {
-            $this->saveToFilesV2($locale, $translations, $basePath, $apiKey);
-            return;
+            return $this->saveToFilesV2($locale, $translations, $basePath, $apiKey);
         }
 
         // V1 format: Group by file (first part of dot notation)
@@ -137,30 +140,40 @@ class SyncService
             $grouped[$file][$subKey] = $value;
         }
 
+        $paths = [];
         foreach ($grouped as $file => $data) {
-            $this->writeTranslationFile($basePath, $locale, $file, $data, $apiKey);
+            $paths[] = $this->writeTranslationFile($basePath, $locale, $file, $data, $apiKey);
         }
+
+        return $paths;
     }
 
     /**
      * Save translations using v2 format.
+     *
+     * @return array<int, string> The paths written
      */
-    private function saveToFilesV2(string $locale, array $translations, string $basePath, string $apiKey): void
+    private function saveToFilesV2(string $locale, array $translations, string $basePath, string $apiKey): array
     {
         $projectTranslations = $translations['project'] ?? [];
         $globalTranslations = $translations['global'] ?? [];
+        $paths = [];
 
         foreach ($projectTranslations as $group => $data) {
-            $this->writeTranslationFile($basePath, $locale, $group, $data, $apiKey);
+            $paths[] = $this->writeTranslationFile($basePath, $locale, $group, $data, $apiKey);
         }
 
         if (!empty($globalTranslations)) {
-            $this->writeTranslationFile($basePath, $locale, 'global', $globalTranslations, $apiKey, true);
+            $paths[] = $this->writeTranslationFile($basePath, $locale, 'global', $globalTranslations, $apiKey, true);
         }
+
+        return $paths;
     }
 
     /**
      * Write a translation file.
+     *
+     * @return string The path written
      */
     public function writeTranslationFile(
         string $basePath,
@@ -169,7 +182,7 @@ class SyncService
         array $data,
         string $apiKey,
         bool $isGlobal = false
-    ): void {
+    ): string {
         $path = "{$basePath}/{$locale}/{$file}.php";
 
         if (!File::exists(dirname($path))) {
@@ -186,6 +199,8 @@ class SyncService
 
         $content = $this->generateFileContent($data, $locale, $file, $apiKey, $isGlobal);
         File::put($path, $content);
+
+        return $path;
     }
 
     /**
@@ -298,7 +313,38 @@ PHP;
         }
     }
 
-    public function saveLocaleMetadata(string $apiKey, string $locale, array $fileData): void
+    /**
+     * Whether every file the last sync of this locale wrote is still on disk
+     * with the content it wrote. Metadata from before files were tracked
+     * counts as not intact, so that sync runs once more and records them.
+     */
+    public function localFilesIntact(string $apiKey, string $locale): bool
+    {
+        $metaPath = $this->getMetadataPath($apiKey, $locale);
+
+        if (!File::exists($metaPath)) {
+            return false;
+        }
+
+        $files = json_decode(File::get($metaPath), true)['files'] ?? null;
+
+        if (!is_array($files)) {
+            return false;
+        }
+
+        foreach ($files as $path => $hash) {
+            if (!File::exists($path) || md5_file($path) !== $hash) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<int, string>  $files  The paths the sync wrote
+     */
+    public function saveLocaleMetadata(string $apiKey, string $locale, array $fileData, array $files = []): void
     {
         $metaPath = $this->getMetadataPath($apiKey, $locale);
         $metaDir = dirname($metaPath);
@@ -311,6 +357,7 @@ PHP;
             'checksum' => $fileData['checksum'] ?? null,
             'synced_at' => now()->toIso8601String(),
             'size' => $fileData['size'] ?? 0,
+            'files' => collect($files)->mapWithKeys(fn ($path) => [$path => md5_file($path)])->all(),
         ];
 
         File::put($metaPath, json_encode($meta, JSON_PRETTY_PRINT));

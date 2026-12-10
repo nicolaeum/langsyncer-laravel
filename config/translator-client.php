@@ -12,7 +12,8 @@ return [
     | - path: Where to store translation files (absolute path)
     | - scan_paths: Paths to scan for hardcoded strings (used by translator:scan)
     |
-    | For main app translations, use resource_path('lang').
+    | For main app translations, use lang_path(): the directory Laravel reads,
+    | lang/ or resources/lang depending on the app.
     | For package translations, use the vendor path, e.g.:
     | base_path('vendor/your-package/resources/lang')
     |
@@ -23,7 +24,7 @@ return [
         [
             'name' => env('CLI_TRANSLATOR_PROJECT_NAME', 'main'),
             'api_key' => env('CLI_TRANSLATOR_API_KEY'),
-            'path' => resource_path('lang'),
+            'path' => lang_path(),
             'scan_paths' => [
                 'resources/views',
                 'app',
