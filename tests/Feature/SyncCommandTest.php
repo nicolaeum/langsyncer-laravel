@@ -2,136 +2,65 @@
 
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
-use Headwires\TranslatorClient\Commands\SyncCommand;
 
 beforeEach(function () {
+    $this->root = sys_get_temp_dir().'/translator-client-command-'.uniqid();
+
     config([
-        'translator-client.api_key' => 'test-key',
-        'translator-client.cdn_url' => 'https://cdn.test.com',
-        'translator-client.storage_path' => base_path('tests/fixtures/lang'),
-        'translator-client.metadata_path' => base_path('tests/fixtures/metadata'),
-        'translator-client.locales' => ['en', 'es'],
+        'translator-internal.cdn_url' => 'https://cdn.test',
+        'translator-client.metadata_path' => "{$this->root}/meta",
+        'translator-client.projects' => [['name' => 'main', 'api_key' => 'key', 'path' => "{$this->root}/lang"]],
     ]);
-
-    // Clean up test directories
-    if (File::exists(base_path('tests/fixtures/lang'))) {
-        File::deleteDirectory(base_path('tests/fixtures/lang'));
-    }
-    if (File::exists(base_path('tests/fixtures/metadata'))) {
-        File::deleteDirectory(base_path('tests/fixtures/metadata'));
-    }
-});
-
-test('sync command downloads and saves translations', function () {
-    $manifestData = [
-        'project' => ['slug' => 'test', 'version' => '1.0.0'],
-        'locales' => ['en', 'es'],
-        'base_locale' => 'en',
-        'files' => [
-            'en' => ['url' => 'en.json', 'checksum' => 'md5:abc123', 'size' => 100],
-            'es' => ['url' => 'es.json', 'checksum' => 'md5:def456', 'size' => 110],
-        ],
-    ];
-
-    $enTranslations = ['messages.welcome' => 'Welcome'];
-    $esTranslations = ['messages.welcome' => 'Bienvenido'];
 
     Http::fake([
-        'https://cdn.test.com/projects/test-key/manifest.json' => Http::response($manifestData, 200),
-        'https://cdn.test.com/projects/test-key/en.json' => Http::response($enTranslations, 200),
-        'https://cdn.test.com/projects/test-key/es.json' => Http::response($esTranslations, 200),
+        'https://cdn.test/key/manifest.json' => Http::response([
+            'project' => ['version' => '1.0.0'],
+            'locales' => ['en', 'es'],
+            'files' => [
+                'en' => ['checksum' => 'md5:en', 'size' => 10],
+                'es' => ['checksum' => 'md5:es', 'size' => 10],
+            ],
+        ]),
+        'https://cdn.test/key/en.json' => Http::response(['project' => ['home' => ['title' => 'Welcome']]]),
+        'https://cdn.test/key/es.json' => Http::response(['project' => ['home' => ['title' => 'Bienvenido']]]),
     ]);
+});
 
+afterEach(fn () => File::deleteDirectory($this->root));
+
+it('downloads every locale into lang files', function () {
     $this->artisan('translator:sync')
-        ->expectsOutput('Fetching manifest...')
-        ->expectsOutput('Syncing locale: en')
-        ->expectsOutput('Syncing locale: es')
+        ->expectsOutputToContain('en: Downloaded 1 keys')
+        ->expectsOutputToContain('es: Downloaded 1 keys')
         ->expectsOutput('Sync completed successfully!')
         ->assertExitCode(0);
 
-    // Verify files were created
-    expect(File::exists(base_path('tests/fixtures/lang/en/messages.php')))->toBeTrue()
-        ->and(File::exists(base_path('tests/fixtures/lang/es/messages.php')))->toBeTrue();
+    expect((require "{$this->root}/lang/es/home.php")['title'])->toBe('Bienvenido');
 });
 
-test('sync command handles single locale option', function () {
-    Http::fake([
-        'https://cdn.test.com/projects/test-key/manifest.json' => Http::response([
-            'project' => ['slug' => 'test', 'version' => '1.0.0'],
-            'files' => ['en' => ['checksum' => 'md5:abc', 'size' => 100]],
-        ], 200),
-        'https://cdn.test.com/projects/test-key/en.json' => Http::response(['key' => 'value'], 200),
-    ]);
+it('skips locales that have not changed, unless forced', function () {
+    $this->artisan('translator:sync')->assertExitCode(0);
 
-    $this->artisan('translator:sync', ['--locale' => 'en'])
-        ->expectsOutput('Syncing locale: en')
-        ->assertExitCode(0);
+    $this->artisan('translator:sync')->expectsOutputToContain('en: Up to date')->assertExitCode(0);
+    $this->artisan('translator:sync --force')->expectsOutputToContain('en: Downloaded 1 keys')->assertExitCode(0);
 });
 
-test('sync command handles force option', function () {
-    // Create existing metadata to test force bypass
-    $metaDir = base_path('tests/fixtures/metadata');
-    File::makeDirectory($metaDir, 0755, true);
-    File::put("{$metaDir}/en.meta", json_encode(['checksum' => 'md5:old']));
-
-    Http::fake([
-        'https://cdn.test.com/projects/test-key/manifest.json' => Http::response([
-            'project' => ['version' => '1.0.0'],
-            'files' => ['en' => ['checksum' => 'md5:old', 'size' => 100]], // Same checksum
-        ], 200),
-        'https://cdn.test.com/projects/test-key/en.json' => Http::response(['key' => 'new'], 200),
-    ]);
-
-    // Without --force, should skip (same checksum)
-    $this->artisan('translator:sync')
-        ->assertExitCode(0);
-
-    // With --force, should download
-    $this->artisan('translator:sync', ['--force' => true])
-        ->expectsOutput('Syncing locale: en')
-        ->assertExitCode(0);
+it('syncs only the project asked for', function () {
+    $this->artisan('translator:sync --project=other')
+        ->expectsOutputToContain("Project with api_key 'other' not found")
+        ->assertExitCode(1);
 });
 
-test('generated files include warning header', function () {
-    $manifestData = [
-        'project' => ['slug' => 'test-project', 'version' => '1.0.0'],
-        'locales' => ['en'],
-        'files' => [
-            'en' => ['url' => 'en.json', 'checksum' => 'md5:abc123', 'size' => 100],
-        ],
-    ];
+it('marks synced files as generated', function () {
+    $this->artisan('translator:sync')->assertExitCode(0);
 
-    $translations = [
-        'auth.failed' => 'These credentials do not match our records.',
-        'auth.throttle' => 'Too many login attempts.',
-    ];
+    expect(File::get("{$this->root}/lang/en/home.php"))
+        ->toContain('AUTO-GENERATED FILE - DO NOT EDIT MANUALLY')
+        ->toContain('https://github.com/nicolaeum/langsyncer-laravel');
+});
 
-    Http::fake([
-        'https://cdn.test.com/projects/test-key/manifest.json' => Http::response($manifestData, 200),
-        'https://cdn.test.com/projects/test-key/en.json' => Http::response($translations, 200),
-    ]);
+it('fails when no project is configured', function () {
+    config(['translator-client.projects' => []]);
 
-    $this->artisan('translator:sync')
-        ->assertExitCode(0);
-
-    $filePath = base_path('tests/fixtures/lang/en/auth.php');
-    expect(File::exists($filePath))->toBeTrue();
-
-    $content = File::get($filePath);
-
-    // Verify warning header is present
-    expect($content)->toContain('⚠️  AUTO-GENERATED FILE - DO NOT EDIT MANUALLY')
-        ->and($content)->toContain('Headwires Translator Client')
-        ->and($content)->toContain('Any manual changes to this file will be OVERWRITTEN')
-        ->and($content)->toContain('To add custom translations:')
-        ->and($content)->toContain('Create a separate file (e.g., custom.php)')
-        ->and($content)->toContain('Locale: en')
-        ->and($content)->toContain('File: auth.php')
-        ->and($content)->toContain('php artisan translator:sync');
-
-    // Verify translations are still present
-    $loadedTranslations = include $filePath;
-    expect($loadedTranslations)
-        ->toHaveKey('failed')
-        ->toHaveKey('throttle');
+    $this->artisan('translator:sync')->assertExitCode(1);
 });

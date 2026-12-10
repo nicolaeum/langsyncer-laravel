@@ -1,52 +1,42 @@
 <?php
 
+use Headwires\TranslatorClient\TranslatorClientService;
 use Illuminate\Support\Facades\File;
-use Headwires\TranslatorClient\Commands\StatusCommand;
 
-test('status command shows sync information', function () {
-    // Use the configured metadata path from TestCase
-    $metaDir = config('translator-client.metadata_path');
+beforeEach(function () {
+    $this->metadataPath = sys_get_temp_dir().'/translator-client-status-'.uniqid();
 
-    // Clean up if exists
-    if (File::exists($metaDir)) {
-        File::deleteDirectory($metaDir);
-    }
-
-    File::makeDirectory($metaDir, 0755, true);
-
-    $syncData = [
-        'synced_at' => now()->subHours(2)->toIso8601String(),
-        'version' => '1.2.3',
-        'locales' => ['en', 'es'],
-    ];
-
-    File::put("{$metaDir}/last_sync.json", json_encode($syncData, JSON_PRETTY_PRINT));
-
-    File::put("{$metaDir}/en.meta", json_encode([
-        'checksum' => 'md5:abc123',
-        'synced_at' => now()->subHours(2)->toIso8601String(),
-    ], JSON_PRETTY_PRINT));
-
-    config()->set('translator-client.api_key', 'abc123000000xyz789');
-
-    $this->artisan('translator:status')
-        ->expectsOutput('Translation Sync Status')
-        ->expectsOutputToContain('API Key')
-        ->expectsOutputToContain('Last Sync')
-        ->assertExitCode(0);
-
-    // Clean up
-    File::deleteDirectory($metaDir);
+    config([
+        'translator-client.metadata_path' => $this->metadataPath,
+        'translator-client.projects' => [['name' => 'main', 'api_key' => 'lh_proj_abc123000000xyz789', 'path' => lang_path()]],
+    ]);
 });
 
-test('status command shows never synced message', function () {
-    config([
-        'translator-client.api_key' => 'test-key',
-        'translator-client.metadata_path' => base_path('tests/fixtures/empty'),
+afterEach(fn () => File::deleteDirectory($this->metadataPath));
+
+it('shows the last sync of each project', function () {
+    app(TranslatorClientService::class)->saveProjectMetadata('lh_proj_abc123000000xyz789', [
+        'project' => ['version' => '1.2.3'],
+        'locales' => ['en', 'es'],
     ]);
 
     $this->artisan('translator:status')
-        ->expectsOutput('Translation Sync Status')
+        ->expectsOutputToContain('API Key')
+        ->expectsOutputToContain('Last Sync')
+        ->expectsOutputToContain('1.2.3')
+        ->assertExitCode(0);
+});
+
+it('says when a project was never synced', function () {
+    $this->artisan('translator:status')
         ->expectsOutputToContain('Never synced')
+        ->assertExitCode(0);
+});
+
+it('says when the API key is missing', function () {
+    config(['translator-client.projects' => [['name' => 'main', 'api_key' => null, 'path' => lang_path()]]]);
+
+    $this->artisan('translator:status')
+        ->expectsOutputToContain('API key not configured')
         ->assertExitCode(0);
 });
