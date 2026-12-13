@@ -18,10 +18,13 @@ return [
     | The base URL for the LangSyncer API. This is used by the
     | scanner to send candidates for analysis and storage.
     |
-    | Override via CLI_TRANSLATOR_API_URL in .env for local development.
+    | Set CLI_TRANSLATOR_API_URL in .env. Without it the production server
+    | is used, and the commands that talk to the API warn about it.
     |
     */
     'api_url' => env('CLI_TRANSLATOR_API_URL', 'https://api.langsyncer.com'),
+
+    'api_url_configured' => filled(env('CLI_TRANSLATOR_API_URL')),
 
     /*
     |--------------------------------------------------------------------------
@@ -30,10 +33,13 @@ return [
     |
     | The base URL for the CDN where translation files are hosted.
     |
-    | Override via CLI_TRANSLATOR_CDN_URL in .env for local development.
+    | Set CLI_TRANSLATOR_CDN_URL in .env. Without it the production CDN is
+    | used, and the commands that download from it warn about it.
     |
     */
     'cdn_url' => env('CLI_TRANSLATOR_CDN_URL', 'https://cdn.langsyncer.com'),
+
+    'cdn_url_configured' => filled(env('CLI_TRANSLATOR_CDN_URL')),
 
     /*
     |--------------------------------------------------------------------------

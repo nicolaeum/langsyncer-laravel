@@ -114,3 +114,24 @@ test('a file that is not valid UTF-8 does not break the batch', function () {
 
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'process-raw'));
 });
+
+test('it says which API URL it connects to', function () {
+    config()->set('translator-internal.api_url_configured', true);
+    Http::fake(['*/api/scanner/process-raw' => fn (Request $request) => Http::response(serverAnswer($request, access: false))]);
+
+    $this->artisan('translator:scan')
+        ->expectsOutputToContain('Connecting to https://api.test')
+        ->doesntExpectOutputToContain('CLI_TRANSLATOR_API_URL is not set')
+        ->assertExitCode(0);
+});
+
+test('it warns when CLI_TRANSLATOR_API_URL is not set and production is used', function () {
+    config()->set('translator-internal.api_url', 'https://api.langsyncer.com');
+    config()->set('translator-internal.api_url_configured', false);
+    Http::fake(['*/api/scanner/process-raw' => fn (Request $request) => Http::response(serverAnswer($request, access: false))]);
+
+    $this->artisan('translator:scan')
+        ->expectsOutputToContain('Connecting to https://api.langsyncer.com')
+        ->expectsOutputToContain('CLI_TRANSLATOR_API_URL is not set in .env, so the production default (https://api.langsyncer.com) is used')
+        ->assertExitCode(0);
+});

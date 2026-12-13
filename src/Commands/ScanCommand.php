@@ -2,6 +2,7 @@
 
 namespace Headwires\TranslatorClient\Commands;
 
+use Headwires\TranslatorClient\Commands\Concerns\ShowsLangSyncerServer;
 use Headwires\TranslatorClient\DTOs\ScanCandidate;
 use Headwires\TranslatorClient\Services\ScannerApiClient;
 use Headwires\TranslatorClient\Services\SourceScanner;
@@ -9,6 +10,8 @@ use Illuminate\Console\Command;
 
 class ScanCommand extends Command
 {
+    use ShowsLangSyncerServer;
+
     protected $signature = 'translator:scan
                             {--project= : Project name from config (uses default if not specified)}
                             {--path=* : Paths to scan (overrides project config)}
@@ -93,6 +96,8 @@ class ScanCommand extends Command
         // The server filters the candidates and gives each one its key,
         // placeholders and confidence. Without it there is nothing to show:
         // the package only finds strings.
+        $this->showApiServer();
+
         try {
             $this->info('Sending candidates to LangSyncer...');
             $response = $this->apiClient->processRaw($this->rawCandidates($result->candidates));
