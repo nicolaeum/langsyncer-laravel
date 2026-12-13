@@ -258,6 +258,11 @@ class BladeScanner implements FileScanner
     {
         $name = strtolower($name);
 
+        // wire:confirm="Delete this file?" is the dialog the user reads.
+        if (preg_match('/^wire:confirm(\.|$)/', $name)) {
+            return false;
+        }
+
         foreach (self::NON_TEXT_ATTRIBUTES as $pattern) {
             if ($name === $pattern || (str_ends_with($pattern, '*') && str_starts_with($name, substr($pattern, 0, -1)))) {
                 return true;

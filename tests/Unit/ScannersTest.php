@@ -546,3 +546,12 @@ test('blade: strings in a bound attribute spanning several lines are found', fun
 
     expect(textsFound($result))->toContain('Edit item');
 });
+
+test('blade: the text of wire:confirm is found, other wire attributes are not', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/livewire/timetable-status-control.blade.php', <<<'BLADE'
+        <flux:button wire:click="publish" wire:target="publish lessons" wire:confirm="Publish this timetable? Teachers see it at once.">Publish</flux:button>
+        BLADE);
+
+    expect(textsFound($result))->toContain('Publish this timetable? Teachers see it at once.', 'Publish')
+        ->not->toContain('publish lessons');
+});
