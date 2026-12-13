@@ -3,6 +3,8 @@
 use Headwires\TranslatorClient\DTOs\ScanCandidate;
 use Headwires\TranslatorClient\Services\Scanners\BladeScanner;
 use Headwires\TranslatorClient\Services\Scanners\PhpScanner;
+use Headwires\TranslatorClient\Services\Scanners\VoltScanner;
+use Headwires\TranslatorClient\Services\SourceScanner;
 
 /**
  * The scanners only extract: which strings, where, in what kind of element,
@@ -133,5 +135,98 @@ test('blade: the context never cuts a character in half', function () {
 
     foreach ($result['candidates'] as $candidate) {
         expect(mb_check_encoding($candidate->context, 'UTF-8'))->toBeTrue();
+    }
+});
+
+/**
+ * Scan a file the way translator:scan does: SourceScanner picks the scanner.
+ */
+function scanThroughSourceScanner(string $fileName, string $content): array
+{
+    $directory = sys_get_temp_dir().'/translator-client-scanners-'.uniqid();
+    mkdir($directory);
+    file_put_contents($path = $directory.'/'.$fileName, $content);
+
+    try {
+        return ['candidates' => (new SourceScanner)->scanPaths([$path])->candidates];
+    } finally {
+        unlink($path);
+        rmdir($directory);
+    }
+}
+
+function candidateFor(array $result, string $text): ?ScanCandidate
+{
+    return collect($result['candidates'])->firstWhere('text', $text);
+}
+
+const LIVEWIRE_COMPONENT = <<<'BLADE'
+<?php
+
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+new #[Title('Dashboard')] class extends Component {
+    public string $teamName = '';
+
+    public function save(): void
+    {
+        $this->validate(['teamName' => ['required', 'string', 'max:255']]);
+
+        if ($this->teamName === 'owner') {
+            throw new RuntimeException('The owner cannot be renamed');
+        }
+
+        session()->flash('status', 'Your household was saved');
+    }
+}; ?>
+
+<div class="flex justify-end">
+    <h1>Create a new household</h1>
+</div>
+BLADE;
+
+test('livewire: the class at the top of a single-file component is not read as template text', function () {
+    $result = scanThroughSourceScanner('⚡household.blade.php', LIVEWIRE_COMPONENT);
+
+    expect(textsFound($result))
+        ->not->toContain('use Livewire\Component;')
+        ->not->toContain('public function save(): void')
+        ->not->toContain('}; ?>')
+        ->and(collect(textsFound($result))->filter(fn (string $text): bool => str_contains($text, '$this->')))->toBeEmpty();
+});
+
+test('livewire: the class of a single-file component is scanned with the PHP rules', function () {
+    $result = scanThroughSourceScanner('⚡household.blade.php', LIVEWIRE_COMPONENT);
+
+    expect(textsFound($result))->toContain('Dashboard', 'The owner cannot be renamed', 'Your household was saved')
+        ->not->toContain('teamName')
+        ->not->toContain('required')
+        ->not->toContain('owner')
+        ->and(candidateFor($result, 'Your household was saved')->line)->toBe(17)
+        ->and(candidateFor($result, 'Your household was saved')->fileType)->toBe('livewire');
+});
+
+test('livewire: the template of a single-file component is scanned with the Blade rules', function () {
+    $result = scanThroughSourceScanner('⚡household.blade.php', LIVEWIRE_COMPONENT);
+
+    expect(candidateFor($result, 'Create a new household'))->not->toBeNull()
+        ->and(candidateFor($result, 'Create a new household')->line)->toBe(22)
+        ->and(candidateFor($result, 'Create a new household')->fileType)->toBe('volt');
+});
+
+test('livewire: a template that starts with a PHP block is handled as a component, a plain one is not', function () {
+    $directory = sys_get_temp_dir().'/translator-client-scanners-'.uniqid();
+    mkdir($directory);
+    file_put_contents($component = $directory.'/⚡household.blade.php', LIVEWIRE_COMPONENT);
+    file_put_contents($view = $directory.'/edit.blade.php', '<h1>Edit your profile</h1>');
+
+    try {
+        expect((new VoltScanner)->canHandle($component))->toBeTrue()
+            ->and((new VoltScanner)->canHandle($view))->toBeFalse();
+    } finally {
+        unlink($component);
+        unlink($view);
+        rmdir($directory);
     }
 });
