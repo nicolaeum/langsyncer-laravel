@@ -107,6 +107,7 @@ class BladeScanner implements FileScanner
         $template = $this->maskCode($content);
         $templateLines = explode("\n", $template);
         $phpRanges = $this->phpRanges($template);
+        $attributeRanges = $this->attributeRanges($content);
         $lineStart = 0;
         $textLines = explode("\n", $this->maskTags($template));
 
@@ -121,7 +122,8 @@ class BladeScanner implements FileScanner
 
             // Scan PHP string literals in Blade
             $inPhp = fn (int $offset): bool => $this->inRanges($offsetOfLine + $offset, $phpRanges);
-            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $inPhp, $candidates, $skipped);
+            $inAttribute = fn (int $offset): bool => $this->inRanges($offsetOfLine + $offset, $attributeRanges);
+            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $inPhp, $inAttribute, $candidates, $skipped);
 
             // Scan translatable HTML attributes
             $this->scanHtmlAttributes($filePath, $templateLine, $line, $lineNumber, $candidates, $skipped);
@@ -154,6 +156,19 @@ class BladeScanner implements FileScanner
         }
 
         return $ranges;
+    }
+
+    /**
+     * Where attribute values are, quotes included, even when a value spans
+     * several lines (a bound :items="[...]" array).
+     *
+     * @return array<array{int, int}> start and end offsets
+     */
+    private function attributeRanges(string $content): array
+    {
+        preg_match_all('/(?<=\s)[\w\-:.@]+\s*=\s*("[^"]*"|\'[^\']*\')/s', $content, $matches, PREG_OFFSET_CAPTURE);
+
+        return array_map(fn (array $value): array => [$value[1], $value[1] + strlen($value[0])], $matches[1]);
     }
 
     private function inRanges(int $offset, array $ranges): bool
@@ -346,6 +361,7 @@ class BladeScanner implements FileScanner
         int $lineNumber,
         string $fullContent,
         \Closure $inPhp,
+        \Closure $inAttribute,
         array &$candidates,
         array &$skipped
     ): void {
@@ -368,7 +384,7 @@ class BladeScanner implements FileScanner
 
                 // Quotes in the text between tags are punctuation: the
                 // sentence around them is found as text.
-                if (! $inPhp($offset) && ! $this->isInAttribute($line, $offset)) {
+                if (! $inPhp($offset) && ! $inAttribute($offset)) {
                     $skipped[] = ['text' => $text, 'reason' => 'quoted_text', 'line' => $lineNumber + 1];
 
                     continue;

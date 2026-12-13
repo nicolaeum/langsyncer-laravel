@@ -117,7 +117,7 @@ class PhpScanner implements FileScanner
         'on', 'listen', 'listens', 'js', 'stream', 'redirectroute', 'skiprender', 'reset', 'resetexcept',
         'resetvalidation', 'reseterrorbag', 'fill', 'validateonly', 'pull', 'getpropertyvalue', 'syncinput',
         // Authorization and roles
-        'authorize', 'can', 'cannot', 'cant', 'allows', 'denies', 'hasrole', 'hasanyrole', 'hasallroles',
+        'authorize', 'can', 'canany', 'cannot', 'cant', 'allows', 'denies', 'any', 'none', 'check', 'inspect', 'hasrole', 'hasanyrole', 'hasallroles',
         'assignrole', 'removerole', 'givepermissionto', 'haspermissionto', 'authorizeroles',
         // Storage, queues and infrastructure
         'disk', 'queue', 'onqueue', 'connection', 'onconnection', 'driver', 'channel', 'store', 'storeas',
@@ -175,6 +175,14 @@ class PhpScanner implements FileScanner
         'subject', 'badge', 'tooltip', 'caption', 'summary', 'help', 'hint', 'body', 'error', 'success', 'warning',
         'info', 'notice', 'button', 'cta', 'question', 'answer', 'excerpt', 'alt', 'confirm', 'empty', 'tagline',
         'subtitle', 'intro', 'lead', 'note', 'status_text', 'action_text', 'actiontext', 'greeting', 'line',
+    ];
+
+    /**
+     * Types a value is cast to: 'summary' => 'array' in $casts.
+     */
+    private const CAST_TYPES = [
+        'array', 'string', 'integer', 'int', 'boolean', 'bool', 'float', 'double', 'decimal', 'datetime', 'date',
+        'immutable_datetime', 'immutable_date', 'timestamp', 'json', 'object', 'collection', 'encrypted', 'hashed',
     ];
 
     /**
@@ -283,7 +291,7 @@ class PhpScanner implements FileScanner
             return 'pattern_match';
         }
 
-        if ($string['is_key'] || $string['in_index']) {
+        if ($string['is_key'] || $string['in_index'] || ($string['enum_case'] ?? false)) {
             return 'code';
         }
 
@@ -334,6 +342,10 @@ class PhpScanner implements FileScanner
         if ($this->isTextSlot($string)) {
             // In a text slot a single word is a label ("City"), but a key
             // ("nav.projects") is still a key.
+            if (in_array(strtolower(trim($text)), self::CAST_TYPES, true)) {
+                return 'code';
+            }
+
             return preg_match('/^[\p{L}\p{M}\'’ ]+[.!?:…]?$/u', trim($text)) || ! CodeLiteral::isCode($text) ? null : 'pattern_match';
         }
 
@@ -384,7 +396,9 @@ class PhpScanner implements FileScanner
             return $string['argument'] === $expected;
         }
 
-        return $string['argument'] === 0 && str_starts_with($call, '->') && preg_match(self::TEXT_METHOD_ENDING, $method) === 1;
+        // A compound name (helperText, modalHeading); a bare ->text('notes')
+        // is as often a getter as a setter.
+        return $string['argument'] === 0 && str_starts_with($call, '->') && preg_match(self::TEXT_METHOD_ENDING, $method, $ending) === 1 && $ending[0] !== $method;
     }
 
     /**

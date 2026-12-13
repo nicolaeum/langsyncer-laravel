@@ -59,6 +59,7 @@ class PhpStrings
         $classExtends = null;
         $property = null;
         $inConst = false;
+        $inCase = false;
         $count = count($tokens);
 
         for ($i = 0; $i < $count; $i++) {
@@ -93,6 +94,12 @@ class PhpStrings
 
                     break;
 
+                case $id === T_CASE && self::innermostBlock($stack) === 'class':
+                    // An enum case: its value is what is stored, not text.
+                    $inCase = true;
+
+                    break;
+
                 case $id === T_VARIABLE && self::innermostBlock($stack) === 'class' && ! self::inParentheses($stack):
                     // A property declaration: its default is a constant expression.
                     $property = substr($text, 1);
@@ -101,6 +108,7 @@ class PhpStrings
 
                 case $text === ';':
                     $inConst = false;
+                    $inCase = false;
                     $property = null;
                     $pendingBlock = null;
 
@@ -199,7 +207,7 @@ class PhpStrings
                         $raw .= '"';
                     }
 
-                    $strings[] = self::describe($tokens, $i, $end, $raw, $stack, $inConst, $property, $classExtends);
+                    $strings[] = self::describe($tokens, $i, $end, $raw, $stack, $inConst, $property, $classExtends) + ['enum_case' => $inCase];
 
                     if ($stack !== []) {
                         $stack[count($stack) - 1]['last_string'] = substr($raw, 1, -1);

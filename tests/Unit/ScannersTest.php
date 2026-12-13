@@ -536,3 +536,13 @@ test('blade: text around echoes is sent whole, echoes included', function () {
         ->toContain('Convert {{ $from }} to {{ $to }}', '{{ $count }} new images')
         ->not->toContain("{{ __('Total') }}: {{ \$count }} items");
 });
+
+test('blade: strings in a bound attribute spanning several lines are found', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/livewire/items-table.blade.php', <<<'BLADE'
+        <x-table-actions :items="array_filter([
+            $canEdit ? ['label' => 'Edit item', 'icon' => 'settings'] : null,
+        ])" />
+        BLADE);
+
+    expect(textsFound($result))->toContain('Edit item');
+});

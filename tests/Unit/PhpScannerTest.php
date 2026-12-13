@@ -285,3 +285,35 @@ test('the offset and line of a candidate point at its opening quote', function (
         ->and(substr($line, $candidate->offset, 10))->toBe("'Saved it'")
         ->and($candidate->metadata['php']['text_slot'])->toBeTrue();
 });
+
+test('enum case values, casts and getters named text are not sent', function () {
+    $texts = phpTexts('app/Enums/OrganizationPermission.php', <<<'PHP'
+        <?php
+        enum OrganizationPermission: string
+        {
+            case Manage = 'manage organization';
+            case ReadReports = 'read organization reports';
+
+            public function label(): string
+            {
+                return match ($this) {
+                    self::Manage => 'Manage the organization',
+                    self::ReadReports => 'Read its reports',
+                };
+            }
+        }
+
+        class Snapshot extends Model
+        {
+            protected $casts = ['summary' => 'array'];
+
+            public function parse()
+            {
+                $this->currency = $this->text('currency', $original['currency'] ?? null);
+                $field->helperText('Shown under the field');
+            }
+        }
+        PHP);
+
+    expect($texts)->toBe(['Manage the organization', 'Read its reports', 'Shown under the field']);
+});
