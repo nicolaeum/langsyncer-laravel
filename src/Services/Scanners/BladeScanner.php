@@ -63,6 +63,12 @@ class BladeScanner implements FileScanner
     ];
 
     /**
+     * An HTML event handler attribute (onclick, onmouseover...), whose value
+     * is JavaScript.
+     */
+    private const EVENT_HANDLER = 'on(?:click|dblclick|change|submit|input|key(?:up|down|press)|focus(?:in|out)?|blur|mouse\w+|pointer\w+|touch\w+|drag\w*|drop|load|error|wheel|scroll|resize|contextmenu|paste|copy|cut|reset|select|animation\w+|transition\w+|toggle|invalid|play|pause|ended|beforeunload)';
+
+    /**
      * A Blade directive: an @ that does not follow a word character (as in
      * an email address) or another @ (an escaped @@), and whose name is not
      * followed by a dot (as in @example.com).
@@ -175,6 +181,10 @@ class BladeScanner implements FileScanner
             '/<!--.*?-->/s',
             '/<\?(?:php\b|=).*?(?:\?>|\z)/s',
             '/<(script|style)\b.*?(?:<\/\1\s*>|\z)/is',
+            // Code samples: <pre>, <code>, <kbd> and <samp> show code, not text
+            '/<(pre|code|kbd|samp)\b[^>]*>.*?<\/\1\s*>/is',
+            // Sections and stacks of styles or scripts: @push('scripts') ... @endpush
+            '/(?<![\w@])@(section|push|pushOnce|prepend|prependOnce)\s*\(\s*([\'"])[^\'"]*(?:style|script|css|js)[^\'"]*\2\s*\).*?(?:@(?:end(?:section|push|pushOnce|prepend|prependOnce)|stop|show|overwrite|append)\b|\z)/is',
             '/(?<![\w@])@php\b(?!\s*\().*?(?:@endphp\b|\z)/s',
             '/(?<![\w@])@php\s*(\((?:[^()]++|(?1))*\))/',
             // Class and style lists: @class([...]), ->class([...]), 'class' => '...'
@@ -188,7 +198,7 @@ class BladeScanner implements FileScanner
         }
 
         $content = preg_replace_callback(
-            '/(?<=\s)((?:x-|@|:)[\w\-:.]+)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
+            '/(?<=\s)((?:x-|@|:)[\w\-:.]+|'.self::EVENT_HANDLER.')(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
             fn (array $match): string => $this->maskScriptAttribute($match),
             $content
         ) ?? $content;
@@ -209,7 +219,7 @@ class BladeScanner implements FileScanner
     {
         [$attribute, $name, $equals] = $match;
 
-        if (preg_match('/^(?:x-|@|:)/', $name)) {
+        if (preg_match('/^(?:x-|@|:|'.self::EVENT_HANDLER.'$)/i', $name)) {
             return $attribute;
         }
 
@@ -287,7 +297,7 @@ class BladeScanner implements FileScanner
         $text = trim($this->withoutEchoes($text));
 
         return ! CodeLiteral::isCode($text)
-            && (preg_match('/\s/', $text) || preg_match('/^\p{L}+[.!?]$/u', $text));
+            && (preg_match('/\s/', $text) || preg_match('/^[\p{Lu}\p{Lt}\p{Lo}]\p{L}*[.!?]$/u', $text));
     }
 
     /**
@@ -352,6 +362,14 @@ class BladeScanner implements FileScanner
 
                 if ($this->isAlreadyTranslated($line, $offset)) {
                     $skipped[] = ['text' => $text, 'reason' => 'already_translated', 'line' => $lineNumber + 1];
+
+                    continue;
+                }
+
+                // Quotes in the text between tags are punctuation: the
+                // sentence around them is found as text.
+                if (! $inPhp($offset) && ! $this->isInAttribute($line, $offset)) {
+                    $skipped[] = ['text' => $text, 'reason' => 'quoted_text', 'line' => $lineNumber + 1];
 
                     continue;
                 }

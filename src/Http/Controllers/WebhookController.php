@@ -2,13 +2,13 @@
 
 namespace Headwires\TranslatorClient\Http\Controllers;
 
+use Headwires\TranslatorClient\Support\ApiKeyParser;
+use Headwires\TranslatorClient\Support\ModeDetector;
+use Headwires\TranslatorClient\TranslatorClientService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
-use Headwires\TranslatorClient\TranslatorClientService;
-use Headwires\TranslatorClient\Support\ApiKeyParser;
-use Headwires\TranslatorClient\Support\ModeDetector;
 
 class WebhookController extends Controller
 {
@@ -24,27 +24,29 @@ class WebhookController extends Controller
         // Find project by api_key
         $project = $apiKey ? $translator->getProjectByApiKey($apiKey) : null;
 
-        if (!$project) {
+        if (! $project) {
             Log::warning('Webhook received for unknown project', [
-                'api_key' => $apiKey ? substr($apiKey, 0, 12) . '...' : null,
+                'api_key' => $apiKey ? substr($apiKey, 0, 12).'...' : null,
                 'ip' => $request->ip(),
             ]);
+
             return response()->json(['error' => 'Project not found'], 404);
         }
 
         // Verify webhook signature using the api_key from payload
-        if (!$this->verifySignature($request, $apiKey)) {
+        if (! $this->verifySignature($request, $apiKey)) {
             Log::warning('Invalid translator webhook signature', [
-                'api_key' => substr($apiKey, 0, 12) . '...',
+                'api_key' => substr($apiKey, 0, 12).'...',
                 'ip' => $request->ip(),
                 'user_agent' => $request->userAgent(),
             ]);
+
             return response()->json(['error' => 'Invalid signature'], 401);
         }
 
         Log::info('Translator webhook received', [
             'event' => $event,
-            'api_key' => substr($apiKey, 0, 12) . '...',
+            'api_key' => substr($apiKey, 0, 12).'...',
             'locales' => $payload['locales'] ?? null,
         ]);
 
@@ -84,7 +86,7 @@ class WebhookController extends Controller
         if (in_array($event, ['translations.published', 'translations.bulk_updated', 'project.languages_changed'])) {
             try {
                 Log::info('Running sync for project via webhook', [
-                    'api_key' => substr($apiKey, 0, 12) . '...',
+                    'api_key' => substr($apiKey, 0, 12).'...',
                 ]);
 
                 Artisan::call('translator:sync', [
@@ -94,12 +96,12 @@ class WebhookController extends Controller
 
                 $output = Artisan::output();
                 Log::info('Webhook sync completed', [
-                    'api_key' => substr($apiKey, 0, 12) . '...',
+                    'api_key' => substr($apiKey, 0, 12).'...',
                     'output' => trim($output),
                 ]);
             } catch (\Exception $e) {
                 Log::error('Webhook sync failed', [
-                    'api_key' => substr($apiKey, 0, 12) . '...',
+                    'api_key' => substr($apiKey, 0, 12).'...',
                     'error' => $e->getMessage(),
                 ]);
             }
@@ -131,7 +133,7 @@ class WebhookController extends Controller
         $locale = $payload['locale'] ?? null;
         $group = $payload['group'] ?? null;
 
-        if (!$locale || !$group) {
+        if (! $locale || ! $group) {
             return;
         }
 
@@ -170,7 +172,7 @@ class WebhookController extends Controller
         $locale = $payload['locale'] ?? null;
         $group = $payload['group'] ?? null;
 
-        if (!$locale || !$group) {
+        if (! $locale || ! $group) {
             return;
         }
 
@@ -241,17 +243,18 @@ class WebhookController extends Controller
     {
         $secret = ApiKeyParser::getWebhookSecret($apiKey);
 
-        if (!$secret) {
+        if (! $secret) {
             // No secret in API key, skip verification
             // This allows backward compatibility with old API keys
             Log::warning('Webhook received but no secret embedded in API key');
+
             return true;
         }
 
         // Get signature from header
         $signature = $request->header('X-Translator-Signature');
 
-        if (!$signature) {
+        if (! $signature) {
             return false;
         }
 

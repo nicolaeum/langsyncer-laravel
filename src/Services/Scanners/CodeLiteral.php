@@ -21,8 +21,9 @@ class CodeLiteral
             return true;
         }
 
-        // A word that ends a sentence ("Cancelled.") is text, not a key.
-        if (preg_match('/^\p{L}+[.!?]$/u', $text)) {
+        // A word that ends a sentence ("Cancelled.") is text, not a key;
+        // a lowercase one ("data.") is the start of a key.
+        if (preg_match('/^[\p{Lu}\p{Lt}\p{Lo}]\p{L}*[.!?]$/u', $text)) {
             return false;
         }
 

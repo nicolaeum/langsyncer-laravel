@@ -2,15 +2,13 @@
 
 namespace Headwires\TranslatorClient;
 
+use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
-use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
 
 class TranslatorClientService
 {
-    public function __construct(private ?TranslatorServiceInterface $service = null)
-    {
-    }
+    public function __construct(private ?TranslatorServiceInterface $service = null) {}
 
     /**
      * Delegate to the active translator service.
@@ -171,9 +169,9 @@ class TranslatorClientService
      */
     public function getLocalChecksum(string $apiKey, string $locale): ?string
     {
-        $metaPath = $this->getProjectMetadataPath($apiKey) . "/{$locale}.meta.json";
+        $metaPath = $this->getProjectMetadataPath($apiKey)."/{$locale}.meta.json";
 
-        if (!File::exists($metaPath)) {
+        if (! File::exists($metaPath)) {
             return null;
         }
 
@@ -193,7 +191,7 @@ class TranslatorClientService
     {
         $metaDir = $this->getProjectMetadataPath($apiKey);
 
-        if (!File::exists($metaDir)) {
+        if (! File::exists($metaDir)) {
             File::makeDirectory($metaDir, 0755, true);
         }
 
@@ -214,7 +212,7 @@ class TranslatorClientService
     {
         $metaDir = $this->getProjectMetadataPath($apiKey);
 
-        if (!File::exists($metaDir)) {
+        if (! File::exists($metaDir)) {
             File::makeDirectory($metaDir, 0755, true);
         }
 
@@ -230,9 +228,9 @@ class TranslatorClientService
      */
     public function getLastSync(string $apiKey): ?array
     {
-        $metaPath = $this->getProjectMetadataPath($apiKey) . '/manifest.json';
+        $metaPath = $this->getProjectMetadataPath($apiKey).'/manifest.json';
 
-        if (!File::exists($metaPath)) {
+        if (! File::exists($metaPath)) {
             return null;
         }
 

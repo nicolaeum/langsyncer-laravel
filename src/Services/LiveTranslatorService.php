@@ -2,17 +2,19 @@
 
 namespace Headwires\TranslatorClient\Services;
 
+use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
+use Headwires\TranslatorClient\Support\ApiKeyParser;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
-use Headwires\TranslatorClient\Support\ApiKeyParser;
 
 class LiveTranslatorService implements TranslatorServiceInterface
 {
     private string $cachePrefix;
+
     private ?string $webhookSecret;
+
     private ?string $projectId;
 
     public function __construct(
@@ -302,9 +304,11 @@ class LiveTranslatorService implements TranslatorServiceInterface
             function () {
                 try {
                     $response = Http::timeout(10)->get("{$this->cdnUrl}/manifest.json");
+
                     return $response->successful() ? $response->json() : [];
                 } catch (\Exception $e) {
                     Log::error('Failed to fetch manifest', ['error' => $e->getMessage()]);
+
                     return [];
                 }
             }
@@ -318,6 +322,7 @@ class LiveTranslatorService implements TranslatorServiceInterface
     {
         try {
             $manifest = $this->fetchManifest();
+
             return $manifest['locales'] ?? ['en', 'es'];
         } catch (\Exception $e) {
             return ['en', 'es'];

@@ -84,6 +84,7 @@ class ModeDetector
         // All environments support live mode if cache is available
         try {
             cache()->get('_test_cache_support');
+
             return true;
         } catch (\Exception $e) {
             return false;

@@ -453,3 +453,74 @@ test('php: keys with wildcards, regular expressions and SQL are not sent', funct
 
     expect(textsFound($result))->toBe(['Update your profile', 'Delete this dish?']);
 });
+
+test('blade: code samples in pre, code, kbd and samp are not text', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/tools/plural-tester.blade.php', <<<'BLADE'
+        <pre><code class="language-bash">curl --request POST \
+            --header "Accept: application/json"</code></pre>
+        <p>Press <kbd>Ctrl K</kbd> to search</p>
+        <p>Laravel's <code>trans_choice()</code> picks between forms.</p>
+        BLADE);
+
+    expect(textsFound($result))
+        ->not->toContain('curl --request POST \\')
+        ->not->toContain('Accept: application/json')
+        ->not->toContain('Ctrl K')
+        ->and(collect(textsFound($result))->filter(fn (string $text): bool => str_contains($text, 'trans_choice')))->toBeEmpty();
+});
+
+test('blade: sections and stacks of styles and scripts are not text', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/demo/welcome.blade.php', <<<'BLADE'
+        @section('styles')
+            .door-form, .inline-form { margin: 0; }
+            .peek h3 { margin-top: 0; }
+        @endsection
+        @push('scripts')
+            if (p.price <= 0) return 'On request';
+        @endpush
+        <h1>Welcome to the demo</h1>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Welcome to the demo']);
+});
+
+test('blade: event handler attributes are JavaScript, their dialog texts are still found', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/livewire/account/orders.blade.php', <<<'BLADE'
+        <tr onmouseover="this.style.backgroundColor='var(--color-warm-bg)'" onmouseout="this.style.backgroundColor='transparent'">
+        <a onclick="return confirm('Are you sure you want to delete this file?')">Delete</a>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Are you sure you want to delete this file?', 'Delete']);
+});
+
+test('blade: quotes inside a paragraph are punctuation, not strings', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/legal/terms.blade.php', <<<'BLADE'
+        <p>By accessing or using the website ("Service"), you agree to these Terms ("Terms").</p>
+        <x-card title="Our terms" :description="'Read them carefully'" />
+        BLADE);
+
+    expect(textsFound($result))
+        ->toContain('Our terms', 'Read them carefully')
+        ->not->toContain('Service')
+        ->not->toContain('Terms');
+});
+
+test('the api docs scribe generates are not scanned', function () {
+    $directory = sys_get_temp_dir().'/translator-client-scribe-'.uniqid();
+    mkdir($directory.'/resources/views/scribe', 0755, true);
+    file_put_contents($directory.'/resources/views/scribe/index.blade.php', '<h1>Authenticating requests</h1>');
+    file_put_contents($directory.'/resources/views/home.blade.php', '<h1>Welcome home</h1>');
+
+    try {
+        $candidates = (new SourceScanner)->scanPaths([$directory.'/resources/views'])->candidates;
+
+        expect(array_map(fn (ScanCandidate $candidate): string => $candidate->text, $candidates))->toBe(['Welcome home']);
+    } finally {
+        unlink($directory.'/resources/views/scribe/index.blade.php');
+        unlink($directory.'/resources/views/home.blade.php');
+        rmdir($directory.'/resources/views/scribe');
+        rmdir($directory.'/resources/views');
+        rmdir($directory.'/resources');
+        rmdir($directory);
+    }
+});

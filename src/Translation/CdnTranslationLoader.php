@@ -2,10 +2,10 @@
 
 namespace Headwires\TranslatorClient\Translation;
 
-use Illuminate\Contracts\Translation\Loader as LoaderInterface;
-use Illuminate\Translation\FileLoader;
-use Illuminate\Support\Facades\Log;
 use Headwires\TranslatorClient\TranslatorClientService;
+use Illuminate\Contracts\Translation\Loader as LoaderInterface;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Translation\FileLoader;
 
 class CdnTranslationLoader implements LoaderInterface
 {
@@ -20,7 +20,6 @@ class CdnTranslationLoader implements LoaderInterface
      * @param  string  $locale
      * @param  string  $group
      * @param  string|null  $namespace
-     * @return array
      */
     public function load($locale, $group, $namespace = null): array
     {
@@ -33,7 +32,7 @@ class CdnTranslationLoader implements LoaderInterface
         try {
             $translations = $this->loadFromCdn($locale, $group);
 
-            if (!empty($translations)) {
+            if (! empty($translations)) {
                 return $translations;
             }
         } catch (\Exception $e) {
@@ -69,7 +68,6 @@ class CdnTranslationLoader implements LoaderInterface
      *
      * @param  string  $namespace
      * @param  string  $hint
-     * @return void
      */
     public function addNamespace($namespace, $hint): void
     {
@@ -80,7 +78,6 @@ class CdnTranslationLoader implements LoaderInterface
      * Add a new JSON path to the loader.
      *
      * @param  string  $path
-     * @return void
      */
     public function addJsonPath($path): void
     {
@@ -89,8 +86,6 @@ class CdnTranslationLoader implements LoaderInterface
 
     /**
      * Get an array of all the registered namespaces.
-     *
-     * @return array
      */
     public function namespaces(): array
     {

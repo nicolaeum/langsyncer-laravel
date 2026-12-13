@@ -28,6 +28,7 @@ class InspectCommand extends Command
 
         if (empty($projects)) {
             $this->error('No projects configured. Add projects to config/translator-client.php');
+
             return self::FAILURE;
         }
 
@@ -41,6 +42,7 @@ class InspectCommand extends Command
 
             if (empty($projects)) {
                 $this->error("Project '{$projectFilter}' not found in config.");
+
                 return self::FAILURE;
             }
         }
@@ -65,8 +67,9 @@ class InspectCommand extends Command
         $name = $project['name'] ?? 'unnamed';
         $apiKey = $project['api_key'] ?? null;
 
-        if (!$apiKey) {
+        if (! $apiKey) {
             $this->error("Project '{$name}' has no API key configured.");
+
             return;
         }
 
@@ -79,6 +82,7 @@ class InspectCommand extends Command
         // JSON output mode
         if ($jsonOutput) {
             $this->outputJson($apiKey, $manifest, $locale);
+
             return;
         }
 
@@ -101,7 +105,7 @@ class InspectCommand extends Command
     private function outputPretty(string $name, string $apiKey, array $manifest, ?string $locale): void
     {
         $parsed = ApiKeyParser::parse($apiKey);
-        $projectId = $parsed['project_id'] ?? substr($apiKey, 0, 12) . '...';
+        $projectId = $parsed['project_id'] ?? substr($apiKey, 0, 12).'...';
 
         $this->line("📦 <fg=cyan;options=bold>{$name}</> <fg=gray>({$projectId})</>");
         $this->newLine();
@@ -122,7 +126,7 @@ class InspectCommand extends Command
 
         // Project info
         $projectInfo = $manifest['project'] ?? [];
-        if (!empty($projectInfo)) {
+        if (! empty($projectInfo)) {
             if (isset($projectInfo['version'])) {
                 $this->components->twoColumnDetail('  Version', $projectInfo['version']);
             }
@@ -133,19 +137,19 @@ class InspectCommand extends Command
 
         // Locales
         $locales = $manifest['locales'] ?? [];
-        if (!empty($locales)) {
+        if (! empty($locales)) {
             $this->components->twoColumnDetail('  Locales', implode(', ', $locales));
         }
 
         // Files info
         $files = $manifest['files'] ?? [];
-        if (!empty($files)) {
+        if (! empty($files)) {
             $this->newLine();
             $this->components->twoColumnDetail('<fg=yellow>Files</>');
 
             foreach ($files as $locale => $fileInfo) {
                 $size = $this->formatBytes($fileInfo['size'] ?? 0);
-                $checksum = substr($fileInfo['checksum'] ?? 'n/a', 0, 8) . '...';
+                $checksum = substr($fileInfo['checksum'] ?? 'n/a', 0, 8).'...';
                 $this->components->twoColumnDetail(
                     "  {$locale}.json",
                     "<fg=gray>{$size}</> <fg=blue>checksum: {$checksum}</>"
@@ -161,8 +165,9 @@ class InspectCommand extends Command
     {
         $locales = $manifest['locales'] ?? [];
 
-        if (!in_array($locale, $locales)) {
-            $this->error("Locale '{$locale}' not found. Available: " . implode(', ', $locales));
+        if (! in_array($locale, $locales)) {
+            $this->error("Locale '{$locale}' not found. Available: ".implode(', ', $locales));
+
             return;
         }
 
@@ -185,7 +190,7 @@ class InspectCommand extends Command
     {
         // Project translations
         $projectTranslations = $translations['project'] ?? [];
-        if (!empty($projectTranslations)) {
+        if (! empty($projectTranslations)) {
             $this->line('<fg=cyan>Project translations:</>');
             foreach ($projectTranslations as $group => $keys) {
                 $this->line("  <fg=green>[{$group}]</>");
@@ -196,7 +201,7 @@ class InspectCommand extends Command
 
         // Global translations
         $globalTranslations = $translations['global'] ?? [];
-        if (!empty($globalTranslations)) {
+        if (! empty($globalTranslations)) {
             $this->line('<fg=cyan>Global translations:</>');
             foreach ($globalTranslations as $group => $keys) {
                 $this->line("  <fg=green>[{$group}]</>");
@@ -231,12 +236,12 @@ class InspectCommand extends Command
         foreach ($keys as $key => $value) {
             if (is_array($value)) {
                 $this->line("{$indent}<fg=white>{$key}</>:");
-                $this->showKeys($value, $keysOnly, $indent . '  ');
+                $this->showKeys($value, $keysOnly, $indent.'  ');
             } else {
                 if ($keysOnly) {
                     $this->line("{$indent}<fg=white>{$key}</>");
                 } else {
-                    $displayValue = strlen($value) > 60 ? substr($value, 0, 60) . '...' : $value;
+                    $displayValue = strlen($value) > 60 ? substr($value, 0, 60).'...' : $value;
                     $this->line("{$indent}<fg=white>{$key}</>: <fg=gray>{$displayValue}</>");
                 }
             }
@@ -246,11 +251,12 @@ class InspectCommand extends Command
     private function formatBytes(int $bytes): string
     {
         if ($bytes >= 1048576) {
-            return number_format($bytes / 1048576, 1) . ' MB';
+            return number_format($bytes / 1048576, 1).' MB';
         }
         if ($bytes >= 1024) {
-            return number_format($bytes / 1024, 1) . ' KB';
+            return number_format($bytes / 1024, 1).' KB';
         }
-        return $bytes . ' B';
+
+        return $bytes.' B';
     }
 }

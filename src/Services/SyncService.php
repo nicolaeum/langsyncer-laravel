@@ -5,13 +5,15 @@ namespace Headwires\TranslatorClient\Services;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 class SyncService
 {
     private string $cdnUrl;
+
     private int $timeout;
+
     private string $strategy;
+
     private string $metadataPath;
 
     public function __construct()
@@ -61,7 +63,7 @@ class SyncService
         $manifest = $manifest ?? $this->fetchManifest($apiKey);
         $fileData = $manifest['files'][$locale] ?? null;
 
-        if (!$fileData) {
+        if (! $fileData) {
             return 0;
         }
 
@@ -71,7 +73,7 @@ class SyncService
 
         // Up to date only while the files the last sync wrote are untouched:
         // a deleted or edited file is written again
-        if (!$force && $localChecksum === $remoteChecksum && $this->localFilesIntact($apiKey, $locale)) {
+        if (! $force && $localChecksum === $remoteChecksum && $this->localFilesIntact($apiKey, $locale)) {
             return 0;
         }
 
@@ -164,7 +166,7 @@ class SyncService
             $paths[] = $this->writeTranslationFile($basePath, $locale, $group, $data, $apiKey);
         }
 
-        if (!empty($globalTranslations)) {
+        if (! empty($globalTranslations)) {
             $paths[] = $this->writeTranslationFile($basePath, $locale, 'global', $globalTranslations, $apiKey, true);
         }
 
@@ -186,7 +188,7 @@ class SyncService
     ): string {
         $path = "{$basePath}/{$locale}/{$file}.php";
 
-        if (!File::exists(dirname($path))) {
+        if (! File::exists(dirname($path))) {
             File::makeDirectory(dirname($path), 0755, true);
         }
 
@@ -237,7 +239,7 @@ class SyncService
         bool $isGlobal = false
     ): string {
         $timestamp = now()->toDateTimeString();
-        $projectId = substr($apiKey, 0, 12) . '...';
+        $projectId = substr($apiKey, 0, 12).'...';
         $typeInfo = $isGlobal ? 'Global translations (shared across projects)' : 'Project translations';
 
         return <<<PHP
@@ -294,6 +296,7 @@ PHP;
             foreach ($translations['global'] ?? [] as $group => $keys) {
                 $count += is_array($keys) ? count($keys) : 1;
             }
+
             return $count;
         }
 
@@ -306,12 +309,13 @@ PHP;
     {
         $metaPath = $this->getMetadataPath($apiKey, $locale);
 
-        if (!File::exists($metaPath)) {
+        if (! File::exists($metaPath)) {
             return null;
         }
 
         try {
             $meta = json_decode(File::get($metaPath), true);
+
             return $meta['checksum'] ?? null;
         } catch (\Exception $e) {
             return null;
@@ -327,18 +331,18 @@ PHP;
     {
         $metaPath = $this->getMetadataPath($apiKey, $locale);
 
-        if (!File::exists($metaPath)) {
+        if (! File::exists($metaPath)) {
             return false;
         }
 
         $files = json_decode(File::get($metaPath), true)['files'] ?? null;
 
-        if (!is_array($files)) {
+        if (! is_array($files)) {
             return false;
         }
 
         foreach ($files as $path => $hash) {
-            if (!File::exists($path) || md5_file($path) !== $hash) {
+            if (! File::exists($path) || md5_file($path) !== $hash) {
                 return false;
             }
         }
@@ -354,7 +358,7 @@ PHP;
         $metaPath = $this->getMetadataPath($apiKey, $locale);
         $metaDir = dirname($metaPath);
 
-        if (!File::exists($metaDir)) {
+        if (! File::exists($metaDir)) {
             File::makeDirectory($metaDir, 0755, true);
         }
 
@@ -370,9 +374,9 @@ PHP;
 
     public function saveProjectMetadata(string $apiKey, array $manifest): void
     {
-        $metaDir = $this->metadataPath . '/' . $this->hashApiKey($apiKey);
+        $metaDir = $this->metadataPath.'/'.$this->hashApiKey($apiKey);
 
-        if (!File::exists($metaDir)) {
+        if (! File::exists($metaDir)) {
             File::makeDirectory($metaDir, 0755, true);
         }
 
@@ -386,6 +390,7 @@ PHP;
     private function getMetadataPath(string $apiKey, string $locale): string
     {
         $projectDir = $this->hashApiKey($apiKey);
+
         return "{$this->metadataPath}/{$projectDir}/{$locale}.meta.json";
     }
 
