@@ -384,3 +384,19 @@ test('a concatenation is sent whole with its variables, never a piece of it', fu
 
     expect($texts)->toBe(["{\$this->user->name}'s Team", 'Error: {$e->getMessage()}', 'Imported {{ count($rows) }} rows', 'Saved {$this->count} of {$total} items.']);
 });
+
+test('a concatenation that is a url or a unit is not text', function () {
+    $texts = phpTexts('app/Livewire/Settings/Subscription.php', <<<'PHP'
+        <?php
+        class Subscription extends Component
+        {
+            public function checkout()
+            {
+                $cancel = route('settings.subscription').'?cancelled=1';
+                $weight = number_format($weight / 1000, 2).' kg';
+            }
+        }
+        PHP);
+
+    expect($texts)->toBe([]);
+});

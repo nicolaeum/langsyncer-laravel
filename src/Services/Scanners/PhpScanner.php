@@ -277,6 +277,16 @@ class PhpScanner implements FileScanner
                     continue;
                 }
 
+                // What is around the variables must read like text: not
+                // route('x').'?cancelled=1' or number_format($w).' kg'.
+                $static = trim(preg_replace('/\{\$[^{}]*\}|\{\{.*?\}\}/s', ' ', $string['chain']['text']));
+
+                if (! preg_match('/\p{L}{2,}/u', $static) || ((CodeLiteral::isCode($static) || ! preg_match('/\s/u', $static)) && ! preg_match('/^[\p{L}\p{M}\'’ ]+[.!?:…]?$/u', $static)) || preg_match('/^[\p{L}]{1,3}$/u', $static)) {
+                    $skipped[] = ['text' => $string['chain']['text'], 'reason' => 'code', 'line' => $string['line']];
+
+                    continue;
+                }
+
                 $string['text'] = $string['chain']['text'];
             }
 
