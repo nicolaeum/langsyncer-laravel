@@ -15,6 +15,16 @@
     values, casts, keys and the arguments of calls that take names (config,
     routes, queries, views, events, date formats) are left out; in services
     and jobs only text slots are sent.
+- Visible text is sent as whole sentences: across lines, inline elements
+  (`<strong>`, `<a>`, `<code>`, `<br>`...) and echoes, with the inline HTML
+  kept and whitespace collapsed. Apply writes such text as
+  `{!! __('key', [...]) !!}` with every echo escaped through `e()`, so the
+  page renders the same.
+- A concatenation is sent once and whole, its expressions as placeholders
+  (`$user->name."'s Team"` is `{$user->name}'s Team`), never a piece of it.
+- Arrays and `match` blocks keyed by locale, AI prompts and messages, and
+  sample or fake data files are not sent; nor is the brand from
+  `composer.json`/`package.json` or what logo components hold.
 - Text around echoes is sent whole (`Convert {{ $from }} to {{ $to }}`),
   so LangSyncer can turn the echoes into placeholders.
 - Candidates are sent with paths relative to the app instead of absolute.
