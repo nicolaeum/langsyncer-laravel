@@ -250,7 +250,7 @@ class ScanCommand extends Command
         // encode as JSON; invalid bytes are replaced instead.
         return array_map(fn (ScanCandidate $candidate): array => [
             'text' => mb_scrub($candidate->text, 'UTF-8'),
-            'file' => $candidate->file,
+            'file' => $this->getRelativePath($candidate->file),
             'line' => $candidate->line,
             'element_type' => $candidate->elementType,
             'file_type' => $candidate->fileType,
@@ -782,11 +782,22 @@ class ScanCommand extends Command
     }
 
     /**
-     * Get relative path from base path.
+     * The path relative to the app (resources/views/...), as it is sent to
+     * LangSyncer and stored there: the same on every machine, and resolved
+     * against base_path() again when the change is applied.
      */
     private function getRelativePath(string $path): string
     {
-        return str_replace(base_path().'/', '', $path);
+        // Scanned files come with symlinks resolved, so the base is too.
+        foreach (array_unique([base_path(), realpath(base_path()) ?: base_path()]) as $base) {
+            $base = rtrim($base, '/').'/';
+
+            if (str_starts_with($path, $base)) {
+                return substr($path, strlen($base));
+            }
+        }
+
+        return $path;
     }
 
     /**
