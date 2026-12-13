@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 ### Added
 
@@ -14,6 +14,21 @@
 
 ### Fixed
 
+- `translator:scan` no longer sends template code as text, which was most of
+  what it found in a Livewire 4 app:
+  - single-file components (`⚡name.blade.php`) are scanned as a PHP class
+    plus a Blade template, and `#[Title('...')]` is found as a page title;
+  - multi-line comments, `<?php ?>`, `@php`, `<script>`, `<style>` and
+    Alpine or bound attribute values are skipped;
+  - values of attributes that are never text (`class`, `id`, `href`,
+    `wire:*`, `data-*`, `variant`...) are skipped;
+  - strings inside `{{ }}` and directive arguments follow the PHP rules, and
+    strings already passed to `__()`, `trans()` or `@lang` are skipped;
+  - array keys with `*`, regular expressions and SQL fragments are skipped.
+- A one-line `@php(...)` no longer hides the rest of the file from the scan.
+- `email@example.com` is no longer mistaken for an `@example` directive.
+- `in_attribute` is set for attribute values, so `placeholder`, `title` and
+  `alt` are recognised.
 - An API key the server does not know (401, or 404 "Project not found") now
   says the key is not valid for the URL the client connected to, instead of
   "Resource not found. Check that the project ID is correct". Error messages
