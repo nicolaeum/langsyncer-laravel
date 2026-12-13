@@ -31,11 +31,49 @@ class BladeScanner implements FileScanner
     ];
 
     /**
+     * Attributes whose value is never text (names are lowercase; a trailing *
+     * matches any suffix). Any other attribute, including unknown component
+     * props such as Flux's heading or badge, is still scanned.
+     */
+    private const NON_TEXT_ATTRIBUTES = [
+        // Identity, styling and behaviour
+        'class', 'id', 'name', 'type', 'value', 'style', 'key', 'slot', 'role', 'lang', 'dir', 'tabindex',
+        'wire:*', 'x-*', 'data-*',
+        // Links, forms and media
+        'href', 'src', 'srcset', 'sizes', 'for', 'method', 'action', 'enctype', 'rel', 'target',
+        'form', 'formaction', 'accept', 'autocomplete', 'inputmode', 'pattern', 'min', 'max',
+        'step', 'minlength', 'maxlength', 'rows', 'cols', 'colspan', 'rowspan', 'scope',
+        'loading', 'decoding', 'crossorigin', 'integrity', 'media', 'charset', 'http-equiv',
+        'property', 'download', 'referrerpolicy',
+        // Boolean attributes written with a value
+        'required', 'disabled', 'readonly', 'checked', 'selected', 'multiple', 'autofocus', 'hidden',
+        // ARIA state and references (aria-label and aria-description are text)
+        'aria-hidden', 'aria-controls', 'aria-labelledby', 'aria-describedby', 'aria-current',
+        'aria-expanded', 'aria-pressed', 'aria-selected', 'aria-checked', 'aria-haspopup',
+        'aria-live', 'aria-modal', 'aria-orientation', 'aria-owns', 'aria-busy', 'aria-atomic',
+        'aria-disabled', 'aria-invalid', 'aria-required', 'aria-level', 'aria-posinset', 'aria-setsize',
+        // Component props that set appearance (Flux and similar)
+        'variant', 'size', 'color', 'align', 'position', 'side', 'gap', 'level', 'kbd', 'as',
+        'icon', 'icon:*', 'icon-*', 'inset', 'mode', 'collapsible', 'route',
+        // SVG
+        'width', 'height', 'viewbox', 'd', 'fill', 'fill-*', 'stroke', 'stroke-*', 'xmlns', 'xmlns:*',
+        'points', 'transform', 'clip-path', 'clip-rule', 'cx', 'cy', 'r', 'rx', 'ry',
+        'x', 'y', 'x1', 'x2', 'y1', 'y2', 'opacity', 'version', 'preserveaspectratio',
+        'gradientunits', 'offset', 'stop-color', 'stop-opacity', 'text-anchor', 'dominant-baseline',
+    ];
+
+    /**
      * A Blade directive: an @ that does not follow a word character (as in
      * an email address) or another @ (an escaped @@), and whose name is not
      * followed by a dot (as in @example.com).
      */
     private const DIRECTIVE = '(?<![\w@])@\w+(?![\w.]*\.\w)';
+
+    /**
+     * A directive with its arguments, if any (quotes and nested parentheses
+     * inside the arguments are respected).
+     */
+    private const DIRECTIVE_CALL = self::DIRECTIVE.'(?:[ \t]*(\((?:[^()\'"]++|\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"|(?1))*\)))?';
 
     public function getExtensions(): array
     {
@@ -62,17 +100,22 @@ class BladeScanner implements FileScanner
         // so every offset and line number still points at the original file.
         $template = $this->maskCode($content);
         $templateLines = explode("\n", $template);
+        $phpRanges = $this->phpRanges($template);
+        $lineStart = 0;
         $textLines = explode("\n", $this->maskTags($template));
 
         foreach ($lines as $lineNumber => $line) {
             $templateLine = $templateLines[$lineNumber];
+            $offsetOfLine = $lineStart;
+            $lineStart += strlen($line) + 1;
 
             if (trim($templateLine) === '') {
                 continue;
             }
 
             // Scan PHP string literals in Blade
-            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $candidates, $skipped);
+            $inPhp = fn (int $offset): bool => $this->inRanges($offsetOfLine + $offset, $phpRanges);
+            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $inPhp, $candidates, $skipped);
 
             // Scan translatable HTML attributes
             $this->scanHtmlAttributes($filePath, $templateLine, $line, $lineNumber, $candidates, $skipped);
@@ -85,6 +128,37 @@ class BladeScanner implements FileScanner
             'candidates' => $candidates,
             'skipped' => $skipped,
         ];
+    }
+
+    /**
+     * Where the PHP in a template is: echoes and directive arguments.
+     *
+     * @return array<array{int, int}> start and end offsets
+     */
+    private function phpRanges(string $template): array
+    {
+        $ranges = [];
+
+        foreach (['/\{!!.*?!!\}/s', '/\{\{.*?\}\}/s', '/'.self::DIRECTIVE_CALL.'/s'] as $pattern) {
+            preg_match_all($pattern, $template, $matches, PREG_OFFSET_CAPTURE);
+
+            foreach ($matches[0] as [$code, $offset]) {
+                $ranges[] = [$offset, $offset + strlen($code)];
+            }
+        }
+
+        return $ranges;
+    }
+
+    private function inRanges(int $offset, array $ranges): bool
+    {
+        foreach ($ranges as [$start, $end]) {
+            if ($offset >= $start && $offset < $end) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -103,17 +177,69 @@ class BladeScanner implements FileScanner
             '/<(script|style)\b.*?(?:<\/\1\s*>|\z)/is',
             '/(?<![\w@])@php\b(?!\s*\().*?(?:@endphp\b|\z)/s',
             '/(?<![\w@])@php\s*(\((?:[^()]++|(?1))*\))/',
+            // Class and style lists: @class([...]), ->class([...]), 'class' => '...'
+            '/(?<![\w@])@(?:class|style)\s*(\((?:[^()]++|(?1))*\))/',
+            '/->(?:class|style)\s*(\((?:[^()]++|(?1))*\))/',
+            '/([\'"])(?:class|style)\1\s*=>\s*(?:\'[^\']*\'|"[^"]*")/',
         ];
 
         foreach ($patterns as $pattern) {
             $content = preg_replace_callback($pattern, fn (array $match): string => $this->blank($match[0]), $content) ?? $content;
         }
 
-        return preg_replace_callback(
+        $content = preg_replace_callback(
             '/(?<=\s)((?:x-|@|:)[\w\-:.]+)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
             fn (array $match): string => $this->maskScriptAttribute($match),
             $content
         ) ?? $content;
+
+        return preg_replace_callback(
+            '/(?<=\s)([\w\-:.]+)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
+            fn (array $match): string => $this->maskPlainAttribute($match),
+            $content
+        ) ?? $content;
+    }
+
+    /**
+     * Blank out the value of an attribute that never holds text. A value
+     * made only of echoes loses its quotes, so the literals in the echoes
+     * are read as PHP (placeholder="{{ __('...') }}" sends nothing).
+     */
+    private function maskPlainAttribute(array $match): string
+    {
+        [$attribute, $name, $equals] = $match;
+
+        if (preg_match('/^(?:x-|@|:)/', $name)) {
+            return $attribute;
+        }
+
+        $quote = isset($match[4]) ? "'" : '"';
+        $value = $quote === "'" ? $match[4] : $match[3];
+
+        if ($this->isNonTextAttribute($name)) {
+            return $name.$equals.$this->blank($quote.$value.$quote);
+        }
+
+        $static = $this->withoutEchoes($value);
+
+        if ($static !== $value && ! preg_match('/\p{L}/u', $static)) {
+            return $name.$equals.' '.$value.' ';
+        }
+
+        return $attribute;
+    }
+
+    private function isNonTextAttribute(string $name): bool
+    {
+        $name = strtolower($name);
+
+        foreach (self::NON_TEXT_ATTRIBUTES as $pattern) {
+            if ($name === $pattern || (str_ends_with($pattern, '*') && str_starts_with($name, substr($pattern, 0, -1)))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -158,8 +284,18 @@ class BladeScanner implements FileScanner
      */
     private function readsLikeText(string $text): bool
     {
-        return preg_match('/\p{L}/u', $text)
-            && (preg_match('/\s/', trim($text)) || preg_match('/^\p{L}+[.!?]$/u', $text));
+        $text = trim($this->withoutEchoes($text));
+
+        return ! CodeLiteral::isCode($text)
+            && (preg_match('/\s/', $text) || preg_match('/^\p{L}+[.!?]$/u', $text));
+    }
+
+    /**
+     * The text left once the Blade echoes are taken out.
+     */
+    private function withoutEchoes(string $value): string
+    {
+        return preg_replace('/\{\{.*?\}\}|\{!!.*?!!\}/s', '', $value);
     }
 
     /**
@@ -172,7 +308,7 @@ class BladeScanner implements FileScanner
         $patterns = [
             '/\{!!.*?!!\}/s',
             '/\{\{.*?\}\}/s',
-            '/'.self::DIRECTIVE.'(?:[ \t]*(\((?:[^()\'"]++|\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"|(?1))*\)))?/s',
+            '/'.self::DIRECTIVE_CALL.'/s',
             '/<\/?[A-Za-z][\w:.\-]*(?>"[^"]*"|\'[^\']*\'|[^"\'>]+)*>/s',
         ];
 
@@ -199,6 +335,7 @@ class BladeScanner implements FileScanner
         string $line,
         int $lineNumber,
         string $fullContent,
+        \Closure $inPhp,
         array &$candidates,
         array &$skipped
     ): void {
@@ -215,6 +352,14 @@ class BladeScanner implements FileScanner
 
                 if ($this->isAlreadyTranslated($line, $offset)) {
                     $skipped[] = ['text' => $text, 'reason' => 'already_translated', 'line' => $lineNumber + 1];
+
+                    continue;
+                }
+
+                // Inside an echo or a directive the literal is PHP: keys,
+                // identifiers and the like are left out as in PHP files.
+                if ($inPhp($offset) && CodeLiteral::isCode($text)) {
+                    $skipped[] = ['text' => $text, 'reason' => 'code', 'line' => $lineNumber + 1];
 
                     continue;
                 }

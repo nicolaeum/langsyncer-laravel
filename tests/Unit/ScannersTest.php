@@ -283,6 +283,7 @@ test('blade: javascript in alpine and bound attributes is not read as text, even
                 toggle() { this.open = ! this.open }
             }"
             @click.outside="open = false; $dispatch('menu-closed')"
+            x-init="routes = { options: '{{ route($optionsRoute) }}' }"
             :class="{ 'bg-zinc-100 dark:bg-zinc-800': open }"
             x-on:keydown.escape="open = false"
         >
@@ -337,7 +338,7 @@ test('blade: an email address is not taken for a blade directive', function () {
 
 test('blade: literals inside an attribute value are marked as such', function () {
     $result = (new BladeScanner)->scanFile('resources/views/edit.blade.php', <<<'BLADE'
-        <div data-hint="Drag to reorder"></div>
+        <x-sortable hint="Drag to reorder" />
         <input placeholder="Your full name">
         <p>{{ $user->name ?: 'Anonymous user' }}</p>
         BLADE);
@@ -370,4 +371,84 @@ test('blade: directives and echoes spanning several lines are not plain text', f
         ->all();
 
     expect($plainText)->toBe(["Tonight's dinner"]);
+});
+
+test('blade: values of attributes that never hold text are not sent', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/panel.blade.php', <<<'BLADE'
+        <div class="flex gap-2" id="main-panel" data-test="save button" role="dialog" wire:key="panel one">
+            <a href="/teams/new team" target="_blank" rel="noopener noreferrer">Create a team</a>
+            <flux:button variant="primary" icon="check" size="sm" wire:click="save" type="submit">Save changes</flux:button>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14" /></svg>
+            <input name="email" autocomplete="email" inputmode="email">
+            <flux:radio value="light mode" icon="sun" />
+            <text text-anchor="end" dominant-baseline="middle"></text>
+            <flux:sidebar collapsible="mobile" />
+            <x-week-selector route="shopping" />
+        </div>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Create a team', 'Save changes']);
+});
+
+test('blade: text attributes and unknown attributes are still sent', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/panel.blade.php', <<<'BLADE'
+        <flux:heading description="Manage your household" />
+        <flux:input label="Email" placeholder="Your email" aria-label="Email address" />
+        <x-card badge="New" tooltip="More details" />
+        BLADE);
+
+    expect(textsFound($result))->toContain('Manage your household', 'Email', 'Your email', 'Email address', 'New', 'More details');
+});
+
+test('blade: single words and identifiers inside echoes and directive arguments are not sent', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/panel.blade.php', <<<'BLADE'
+        @props(['decorative' => true, 'size' => 'text-2xl'])
+        @include('partials.header', ['title' => 'Welcome back'])
+        <p>{{ $user->name ?? 'Anonymous user' }}</p>
+        <p>{{ $status === 'active' ? $user->email : config('app.name') }}</p>
+        <p>{{ __('Saved.') }} {{ trans_choice('{1} One dish|[2,*] :count dishes', $count) }}</p>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Welcome back', 'Anonymous user']);
+});
+
+test('blade: class lists in @class, ->class() and class keys are not sent', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/panel.blade.php', <<<'BLADE'
+        <div @class(['bg-zinc-100 text-zinc-600' => $active, 'opacity-50'])></div>
+        <a {{ $attributes->class(['inline-flex items-baseline font-bold']) }}></a>
+        <input {{ $attributes->merge(['class' => 'w-full rounded-lg', 'type' => 'text']) }}>
+        BLADE);
+
+    expect(textsFound($result))->toBe([]);
+});
+
+test('blade: an attribute holding only an echo is read by what the echo holds', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/panel.blade.php', <<<'BLADE'
+        <input placeholder="{{ __('e.g., MacBook Pro, iPhone') }}">
+        <div title="{{ $title ?? 'Untitled document' }}"></div>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Untitled document']);
+});
+
+test('php: keys with wildcards, regular expressions and SQL are not sent', function () {
+    $result = (new PhpScanner)->scanFile('app/Livewire/EditDish.php', <<<'PHP'
+        <?php
+        class EditDish extends Component
+        {
+            public function save()
+            {
+                $rules = ['form.lines.*.quantity' => 'required|numeric'];
+                preg_match('/^form\.lines\.(\d+)\.ingredient_id$/', $key);
+                preg_match('#^\d{4}-\d{2}-\d{2}$#i', $date);
+                $pattern = '^\d+ items left$';
+                Invitation::whereRaw('LOWER(email) = ?', [$email]);
+                DB::select('SELECT * FROM users WHERE id = ?', [$id]);
+                $this->info('Update your profile');
+                $this->error('Delete this dish?');
+            }
+        }
+        PHP);
+
+    expect(textsFound($result))->toBe(['Update your profile', 'Delete this dish?']);
 });

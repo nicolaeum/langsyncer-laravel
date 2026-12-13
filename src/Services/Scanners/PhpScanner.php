@@ -235,24 +235,13 @@ class PhpScanner implements FileScanner
     }
 
     /**
-     * Leave out only what is plainly not text: strings without letters, and
-     * single tokens with no spaces (identifiers, keys, class names, paths,
-     * validation rules), which make up most literals in PHP code. Which of
-     * the rest are worth translating is decided by LangSyncer when the scan
-     * is processed.
+     * Leave out only what is plainly code (see CodeLiteral). Which of the
+     * rest are worth translating is decided by LangSyncer when the scan is
+     * processed.
      */
     private function shouldSkip(string $text): bool
     {
-        if (! preg_match('/\p{L}/u', $text)) {
-            return true;
-        }
-
-        // A word that ends a sentence ("Cancelled.") is text, not a key.
-        if (preg_match('/^\p{L}+[.!?]$/u', $text)) {
-            return false;
-        }
-
-        return (bool) preg_match('/^[\w\\\\.:\/|#@$,-]+$/u', $text);
+        return CodeLiteral::isCode($text);
     }
 
     /**
