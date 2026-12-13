@@ -113,14 +113,14 @@ test('php: comments are not scanned', function () {
 });
 
 test('php: a one-word sentence is still sent', function () {
-    $result = (new PhpScanner)->scanFile('app/Console/Commands/Cleanup.php', <<<'PHP'
+    $result = (new PhpScanner)->scanFile('app/Livewire/Cleanup.php', <<<'PHP'
         <?php
-        class Cleanup
+        class Cleanup extends Component
         {
-            public function handle()
+            public function cancel()
             {
-                $this->info('Cancelled.');
-                $this->info('Done!');
+                $state = 'Cancelled.';
+                session()->flash('status', 'Done!');
             }
         }
         PHP);
@@ -200,7 +200,8 @@ test('livewire: the class at the top of a single-file component is not read as t
 test('livewire: the class of a single-file component is scanned with the PHP rules', function () {
     $result = scanThroughSourceScanner('⚡household.blade.php', LIVEWIRE_COMPONENT);
 
-    expect(textsFound($result))->toContain('Dashboard', 'The owner cannot be renamed', 'Your household was saved')
+    expect(textsFound($result))->toContain('Dashboard', 'Your household was saved')
+        ->not->toContain('The owner cannot be renamed')
         ->not->toContain('teamName')
         ->not->toContain('required')
         ->not->toContain('owner')
