@@ -33,6 +33,8 @@ class FileRewriter
      */
     private const EVENT_HANDLER = '/^on[a-z]+$/i';
 
+    private const UNMATCHED_PLACEHOLDERS = 'The placeholders of the translation could not be matched with the text in the file.';
+
     /**
      * Apply translation changes to source files.
      *
@@ -136,26 +138,20 @@ class FileRewriter
             return [[], 'The line is not in the file any more.'];
         }
 
-        $arguments = $this->arguments($change);
-
-        if ($arguments === null) {
-            return [[], 'The placeholders of the translation could not be matched with the text in the file.'];
-        }
-
         $phpEnd = str_ends_with($path, '.blade.php') ? $this->openingPhpBlockEnd($content) : strlen($content);
 
         // A PHP file, or the class at the top of a single-file component.
         if ($lineStart < $phpEnd) {
-            return $this->phpEdits(substr($content, 0, $phpEnd), $change, $arguments);
+            return $this->phpEdits(substr($content, 0, $phpEnd), $change);
         }
 
-        return $this->bladeEdits($content, $lineStart, $change, $arguments);
+        return $this->bladeEdits($content, $lineStart, $change);
     }
 
     /**
      * @return array{0: array, 1: ?string}
      */
-    private function phpEdits(string $code, array $change, string $arguments): array
+    private function phpEdits(string $code, array $change): array
     {
         $edits = [];
         $reason = 'The text was not found on that line.';
@@ -167,6 +163,14 @@ class FileRewriter
 
             if ($string['constant']) {
                 $reason = 'The text is in a PHP attribute, constant or default value, where __() cannot be called: translate it by hand (for a Livewire #[Title], set ->title(__(\'...\')) in render()).';
+
+                continue;
+            }
+
+            $arguments = $this->arguments($change, $string['quote'] === '"' ? 'php' : 'literal');
+
+            if ($arguments === null) {
+                $reason = self::UNMATCHED_PLACEHOLDERS;
 
                 continue;
             }
@@ -186,7 +190,7 @@ class FileRewriter
     /**
      * @return array{0: array, 1: ?string}
      */
-    private function bladeEdits(string $content, int $lineStart, array $change, string $arguments): array
+    private function bladeEdits(string $content, int $lineStart, array $change): array
     {
         $lineEnd = strpos($content, "\n", $lineStart);
         $lineEnd = $lineEnd === false ? strlen($content) : $lineEnd;
@@ -197,11 +201,20 @@ class FileRewriter
 
         for ($at = strpos($content, $text, $lineStart); $at !== false && $at < $lineEnd; $at = strpos($content, $text, $at + 1)) {
             $end = $at + strlen($text);
-            $region = $this->regionAt($regions, $at);
+            $region = $this->regionAt($regions, $at, $end);
 
             if ($region === null) {
-                // Text between tags, as a whole word or phrase.
-                if ($this->isBoundedByLetters($content, $at, $end)) {
+                // Text between tags, as a whole word or phrase, that does not
+                // cut through code (") }}/1k" ends inside an echo).
+                if ($this->isBoundedByLetters($content, $at, $end) || $this->cutsThroughCode($regions, $at, $end)) {
+                    continue;
+                }
+
+                $arguments = $this->arguments($change, 'blade');
+
+                if ($arguments === null) {
+                    $reason = self::UNMATCHED_PLACEHOLDERS;
+
                     continue;
                 }
 
@@ -219,8 +232,17 @@ class FileRewriter
             if ($region['type'] === 'php' || $region['type'] === 'js') {
                 $literal = $this->literalAround($content, $at, $end, $region);
 
-                if ($literal === null) {
+                if ($literal === null || $this->cutsThroughCode($regions, $literal[0], $literal[1])) {
                     $reason = 'The text is part of a longer string in code.';
+
+                    continue;
+                }
+
+                $quote = $content[$literal[0]];
+                $arguments = $this->arguments($change, $region['type'] === 'js' ? 'blade' : ($quote === '"' ? 'php' : 'literal'));
+
+                if ($arguments === null) {
+                    $reason = self::UNMATCHED_PLACEHOLDERS;
 
                     continue;
                 }
@@ -238,6 +260,14 @@ class FileRewriter
 
             // A plain attribute value: label="Name" or title="Legal notice - ...".
             if ($this->isBoundedByLetters($content, $at, $end)) {
+                continue;
+            }
+
+            $arguments = $this->arguments($change, 'blade');
+
+            if ($arguments === null) {
+                $reason = self::UNMATCHED_PLACEHOLDERS;
+
                 continue;
             }
 
@@ -315,12 +345,15 @@ class FileRewriter
      * The innermost region at an offset: attribute values come before the
      * tag that holds them, echoes in an attribute value before the value.
      */
-    private function regionAt(array $regions, int $offset): ?array
+    private function regionAt(array $regions, int $offset, ?int $end = null): ?array
     {
         $found = null;
+        $end ??= $offset + 1;
 
         foreach ($regions as $region) {
-            if ($offset >= $region['start'] && $offset < $region['end']) {
+            // The region must hold the whole text: "{{ $name }} logo" in an
+            // attribute starts in an echo but is the attribute's text.
+            if ($offset >= $region['start'] && $end <= $region['end']) {
                 if ($found === null || ($region['end'] - $region['start']) < ($found['end'] - $found['start'])) {
                     $found = $region;
                 }
@@ -334,7 +367,7 @@ class FileRewriter
         // An echo inside a plain attribute value is PHP.
         if ($found !== null && $found['type'] === 'attribute') {
             foreach ($regions as $region) {
-                if ($region['type'] === 'php' && $offset >= $region['start'] && $offset < $region['end']) {
+                if ($region['type'] === 'php' && $offset >= $region['start'] && $end <= $region['end']) {
                     return $region;
                 }
             }
@@ -363,6 +396,25 @@ class FileRewriter
         }
 
         return [$start - 1, $end + 1];
+    }
+
+    /**
+     * Whether text crosses the edge of a piece of code or a tag. Whole
+     * echoes inside the text are fine.
+     */
+    private function cutsThroughCode(array $regions, int $start, int $end): bool
+    {
+        foreach ($regions as $region) {
+            $overlaps = $region['start'] < $end && $region['end'] > $start;
+            $inside = $region['start'] >= $start && $region['end'] <= $end;
+            $around = $region['start'] <= $start && $region['end'] >= $end;
+
+            if ($overlaps && ! $around && ! ($inside && $region['type'] === 'php')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -425,9 +477,11 @@ class FileRewriter
      * The replacements array for the placeholders of the translation, as
      * PHP source: ['name' => $user->name, 'count' => '25'], '' when there
      * are none, or null when the original text does not line up with the
-     * translation.
+     * translation. Where the text sits says what a variable is: an echo in
+     * Blade ("blade"), {$var} or $var in a double-quoted PHP string ("php"),
+     * nothing in a single-quoted one ("literal").
      */
-    private function arguments(array $change): ?string
+    private function arguments(array $change, string $mode): ?string
     {
         $params = $change['params'] ?? [];
 
@@ -444,7 +498,13 @@ class FileRewriter
             if ($index % 2 === 0) {
                 $pattern .= preg_quote($part, '/');
             } else {
-                $pattern .= '(.+?)';
+                // A whole echo or variable first, so two placeholders side by
+                // side split where the source does.
+                $pattern .= match ($mode) {
+                    'blade' => '(\{\{.*?\}\}|.+?)',
+                    'php' => '(\{\$[^{}]*\}|\$[A-Za-z_]\w*(?:->\w+)*|.+?)',
+                    default => '(.+?)',
+                };
                 $names[] = strtoupper($part) === $part ? strtolower($part) : lcfirst($part);
             }
         }
@@ -460,7 +520,20 @@ class FileRewriter
                 continue;
             }
 
-            $pairs[$name] = var_export($name, true).' => '.$this->argumentValue($values[$index + 1]);
+            // A value that is part code, part text cannot be passed on.
+            $segment = trim($values[$index + 1]);
+
+            if ($mode === 'blade' && str_contains($segment, '{{') && ! preg_match('/^\{\{(?:(?!\}\}).)*\}\}$/s', $segment)) {
+                return null;
+            }
+
+            $value = $this->argumentValue($values[$index + 1], $mode);
+
+            if ($value === null) {
+                return null;
+            }
+
+            $pairs[$name] = var_export($name, true).' => '.$value;
         }
 
         return '['.implode(', ', $pairs).']';
@@ -470,19 +543,29 @@ class FileRewriter
      * What a placeholder is replaced with: the expression it was in the
      * source ({$user->name}, {{ $count }}, $name), or the literal text.
      */
-    private function argumentValue(string $segment): string
+    private function argumentValue(string $segment, string $mode): ?string
     {
         $segment = trim($segment);
+        $expression = null;
 
-        if (preg_match('/^\{\{\s*(.+?)\s*\}\}$/s', $segment, $match) || preg_match('/^\{(\$.+)\}$/s', $segment, $match)) {
-            return $match[1];
+        if ($mode === 'blade' && preg_match('/^\{\{\s*(.+?)\s*\}\}$/s', $segment, $match)) {
+            $expression = $match[1];
+        } elseif ($mode === 'php' && (preg_match('/^\{(\$.+)\}$/s', $segment, $match) || preg_match('/^(\$[A-Za-z_]\w*(->\w+)*)$/', $segment, $match))) {
+            $expression = $match[1];
         }
 
-        if (preg_match('/^\$[A-Za-z_]\w*(->\w+)*$/', $segment)) {
-            return $segment;
+        if ($expression === null) {
+            return var_export($segment, true);
         }
 
-        return var_export($segment, true);
+        // Only an expression that parses on its own is passed on.
+        try {
+            token_get_all('<?php '.$expression.';', TOKEN_PARSE);
+        } catch (\ParseError) {
+            return null;
+        }
+
+        return $expression;
     }
 
     private function phpCall(string $key, string $arguments): string

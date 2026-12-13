@@ -204,3 +204,32 @@ test('text around echoes is replaced whole, with the echoes as placeholders', fu
     expect($content)->toBe("<h1>\n    {{ __('tools.convert', ['from' => \$from, 'to' => \$to]) }}\n</h1>")
         ->and(compilesToValidPhp($content))->toBeTrue();
 });
+
+test('an attribute whose text starts with an echo gets the call in its value', function () {
+    [, $content] = rewrite($this->directory, 'card.blade.php', '<img src="/logo.png" alt="{{ config(\'app.name\') }} logo">', "{{ config('app.name') }} logo", 'app.logo', ':name logo', ['name']);
+
+    expect($content)->toBe('<img src="/logo.png" alt="{{ __(\'app.logo\', [\'name\' => config(\'app.name\')]) }}">')
+        ->and(compilesToValidPhp($content))->toBeTrue();
+});
+
+test('placeholders split where the echoes are, even side by side', function () {
+    [, $content] = rewrite($this->directory, 'plan.blade.php', '<p>Due {{ $item->due_on }}{{ $week }}</p>', 'Due {{ $item->due_on }}{{ $week }}', 'app.due', 'Due :due_on:week', ['due_on', 'week']);
+
+    expect($content)->toBe("<p>{{ __('app.due', ['due_on' => \$item->due_on, 'week' => \$week]) }}</p>");
+});
+
+test('text that is not an expression is passed as a literal, and in a php string braces are text', function () {
+    [, $content] = rewrite($this->directory, 'Terms.php', "<?php\n\$t = 'Text inside {{ }} is fine';\n", 'Text inside {{ }} is fine', 'app.terms', 'Text inside :value is fine', ['value']);
+
+    expect($content)->toBe("<?php\n\$t = __('app.terms', ['value' => '{{ }}']);\n");
+    token_get_all($content, TOKEN_PARSE);
+});
+
+test('a string that cuts through an echo is left as it is', function () {
+    $template = "<div x-text=\"eur ? '{{ \$pack->price('eur') }}/1k' : ''\"></div>";
+
+    [$result, $content] = rewrite($this->directory, 'pricing.blade.php', $template, ') }}/1k');
+
+    expect($content)->toBe($template)
+        ->and($result['total_changes'])->toBe(0);
+});
