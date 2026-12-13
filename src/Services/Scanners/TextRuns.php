@@ -58,7 +58,7 @@ class TextRuns
      */
     private static function tokens(string $content, string $template): array
     {
-        $pattern = '/(?<echo>\{!!.*?!!\}|\{\{.*?\}\})|(?<directive>'.self::DIRECTIVE.')|(?<tag><(?<slash>\/?)(?<name>[A-Za-z][\w:.\-]*)(?<attributes>(?>"[^"]*"|\'[^\']*\'|\{\{.*?\}\}|\{!!.*?!!\}|[^"\'>{]+|\{)*)>)/s';
+        $pattern = '/(?<echo>\{!!.*?!!\}|\{\{.*?\}\})|(?<directive>'.self::DIRECTIVE.')|(?<tag><(?<slash>\/?)(?<name>[A-Za-z][\w:.\-]*)(?<attributes>(?>"[^"]*"|\'[^\']*\'|\{\{.*?\}\}|\{!!.*?!!\}|@\w+(?:[ \t]*(?&arguments))?|[-=]>|[^"\'>{@\-=]+|[{@\-=])*)>)/s';
         preg_match_all($pattern, $template, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
         $tokens = [];
