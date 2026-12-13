@@ -117,7 +117,7 @@ class PhpStrings
                 case $text === '{' || $id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES:
                     $type = $text === '{' ? ($pendingBlock ?? 'block') : 'interpolation';
                     $pendingBlock = null;
-                    $stack[] = ['type' => '{', 'block' => $type, 'argument' => 0, 'named' => null, 'key' => null, 'element_start' => true];
+                    $stack[] = ['id' => $i, 'type' => '{', 'block' => $type, 'argument' => 0, 'named' => null, 'key' => null, 'element_start' => true];
 
                     break;
 
@@ -139,7 +139,7 @@ class PhpStrings
                     break;
 
                 case $text === '[':
-                    $stack[] = ['type' => self::isIndexAccess($tokens, $i) ? 'index' : '[', 'argument' => 0, 'named' => null, 'key' => null, 'element_start' => true];
+                    $stack[] = ['id' => $i, 'type' => self::isIndexAccess($tokens, $i) ? 'index' : '[', 'argument' => 0, 'named' => null, 'key' => null, 'element_start' => true];
 
                     break;
 
@@ -299,6 +299,8 @@ class PhpStrings
             'calls' => $calls,
             'roots' => $roots,
             'class_extends' => $classExtends,
+            // The array or match the string is a key or a value of.
+            'container' => $top !== null && in_array($top['type'], ['[', '{'], true) ? ($top['id'] ?? null) : null,
             'property' => $property,
         ];
     }

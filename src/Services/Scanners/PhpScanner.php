@@ -178,6 +178,11 @@ class PhpScanner implements FileScanner
     ];
 
     /**
+     * ISO 639-1 codes of the languages apps are most often translated to.
+     */
+    private const LANGUAGES = 'en|es|pt|fr|it|de|nl|ca|eu|gl|pl|cs|sk|sl|hr|sr|bs|ro|hu|bg|el|tr|ru|uk|be|lt|lv|et|fi|sv|no|nb|nn|da|is|ga|cy|mt|sq|mk|ar|he|fa|ur|hi|bn|ta|te|th|vi|id|ms|tl|zh|ja|ko|sw|af|zu';
+
+    /**
      * Types a value is cast to: 'summary' => 'array' in $casts.
      */
     private const CAST_TYPES = [
@@ -232,7 +237,18 @@ class PhpScanner implements FileScanner
         $lineStarts = $this->lineStarts($content);
         $console = $this->isConsoleCommand($filePath, $content);
 
-        foreach (PhpStrings::find($content) as $string) {
+        $strings = PhpStrings::find($content);
+        $localised = $this->localisedContainers($strings);
+
+        foreach ($strings as $string) {
+            // ['en' => 'Order No.', 'pt' => 'Nº Pedido', default => ...]: the
+            // app translates these itself.
+            if ($string['container'] !== null && isset($localised[$string['container']]) && ! $string['is_key']) {
+                $skipped[] = ['text' => $string['text'], 'reason' => 'already_localised', 'line' => $string['line']];
+
+                continue;
+            }
+
             $line = $string['line'];
             $text = $string['text'];
             $reason = $this->skipReason($string, $console, $fileContext['type']);
@@ -278,6 +294,25 @@ class PhpScanner implements FileScanner
             'candidates' => $candidates,
             'skipped' => $skipped,
         ];
+    }
+
+    /**
+     * The arrays and match blocks keyed by locale ('en', 'pt', 'pt_BR'...),
+     * at least two of them: hand-written translations.
+     *
+     * @return array<int, true>
+     */
+    private function localisedContainers(array $strings): array
+    {
+        $keys = [];
+
+        foreach ($strings as $string) {
+            if ($string['is_key'] && $string['container'] !== null && preg_match('/^('.self::LANGUAGES.')([_-][A-Za-z]{2})?$/', $string['text'])) {
+                $keys[$string['container']][$string['text']] = true;
+            }
+        }
+
+        return array_map(fn (): bool => true, array_filter($keys, fn (array $locales): bool => count($locales) >= 2));
     }
 
     /**

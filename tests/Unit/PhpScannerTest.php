@@ -317,3 +317,25 @@ test('enum case values, casts and getters named text are not sent', function () 
 
     expect($texts)->toBe(['Manage the organization', 'Read its reports', 'Shown under the field']);
 });
+
+test('arrays and match blocks keyed by locale are already translations', function () {
+    $texts = phpTexts('app/Http/Controllers/OrderPdfController.php', <<<'PHP'
+        <?php
+        class OrderPdfController extends Controller
+        {
+            public function labels($locale)
+            {
+                $title = match ($locale) {
+                    'en' => 'Purchase Order',
+                    'pt' => 'Ordem de Compra',
+                    'fr' => 'Bon de Commande',
+                    default => 'Pedido de Compra',
+                };
+                $price = ['it' => 'Prezzo Unit.', 'pt_BR' => 'Preço Unit.'];
+                $status = ['open' => 'Still open', 'closed' => 'Closed for good'];
+            }
+        }
+        PHP);
+
+    expect($texts)->toBe(['Still open', 'Closed for good']);
+});
