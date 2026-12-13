@@ -225,6 +225,12 @@ class SourceScanner
             }
         }
 
+        // A logo component (app-logo, application-logo) holds the brand,
+        // the same in every language: "<span>romus</span>" after a styled P.
+        if (preg_match('/(^|[-_.⚡])logo([-_.]|$)/i', basename($filePath, '.blade.php')) && str_ends_with($filePath, '.blade.php')) {
+            return true;
+        }
+
         // Check excluded directories
         foreach ($this->excludedDirectories as $dir) {
             if (str_contains($filePath, '/'.$dir.'/')) {

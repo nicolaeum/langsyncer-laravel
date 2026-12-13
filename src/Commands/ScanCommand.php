@@ -239,12 +239,36 @@ class ScanCommand extends Command
     }
 
     /**
-     * The words of a text, lowercased, without echoes, years, the copyright
-     * sign and punctuation: "© {{ date('Y') }} Acme Inc." is "acme inc".
+     * The app's names, as brandWords() gives them: config('app.name') and
+     * the name in composer.json and package.json, unless it is the name of
+     * the Laravel skeleton the app started from.
+     *
+     * @return array<int, string>
+     */
+    private function brands(): array
+    {
+        $names = [(string) config('app.name')];
+
+        foreach (['composer.json', 'package.json'] as $manifest) {
+            $name = json_decode((string) @file_get_contents(base_path($manifest)), true)['name'] ?? null;
+
+            if (is_string($name) && ! str_starts_with($name, 'laravel/')) {
+                // acme/oceanic-saunas is "oceanic saunas".
+                $names[] = str_replace(['-', '_'], ' ', substr($name, (int) strrpos('/'.$name, '/')));
+            }
+        }
+
+        return array_values(array_filter(array_unique(array_map(fn (string $name): string => $this->brandWords($name), $names))));
+    }
+
+    /**
+     * The words of a text, lowercased, without markup, echoes, years, the
+     * copyright sign and punctuation: "© {{ date('Y') }} Acme Inc." is
+     * "acme inc".
      */
     private function brandWords(string $text): string
     {
-        $text = preg_replace('/\{\{.*?\}\}|&copy;?|©|\b\d{4}\b/u', ' ', $text);
+        $text = preg_replace('/<[^>]*>|\{\{.*?\}\}|&copy;?|©|\b\d{4}\b/u', ' ', $text);
         $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY);
 
         return implode(' ', $words);
@@ -260,10 +284,10 @@ class ScanCommand extends Command
     {
         // The app's own name (a logo's alt text, "© 2026 Acme") is a brand,
         // the same in every language.
-        $appName = $this->brandWords((string) config('app.name'));
+        $brands = $this->brands();
         $candidates = array_values(array_filter(
             $candidates,
-            fn (ScanCandidate $candidate): bool => $appName === '' || $this->brandWords($candidate->text) !== $appName,
+            fn (ScanCandidate $candidate): bool => ! in_array($this->brandWords($candidate->text), $brands, true),
         ));
 
         // A file that is not valid UTF-8 would make the whole batch fail to
