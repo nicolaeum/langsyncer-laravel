@@ -247,9 +247,9 @@ class PhpStrings
     /**
      * The concatenation a string is part of: its span, whether the string
      * is the first literal in it, and its text with the variables written
-     * as {$...} ($user->name."'s Team" is "{$user->name}'s Team"), or null
-     * text when an operand is more than a variable, property or method
-     * call without arguments.
+     * as {$...} ($user->name."'s Team" is "{$user->name}'s Team") and any
+     * other expression as {{ ... }}, or null text when an operand cannot be
+     * written so.
      *
      * @return array{start: int, end: int, first: bool, text: ?string}
      */
@@ -279,6 +279,10 @@ class PhpStrings
                 $text .= $operand['text'];
             } elseif (preg_match('/^\$[A-Za-z_]\w*(->\w+(\(\))?)*$/', $operand['source'])) {
                 $text .= '{'.$operand['source'].'}';
+            } elseif ($operand['source'] !== '' && ! preg_match('/\{\{|\}\}|\n/', $operand['source'])) {
+                // Any other expression is written as an echo would be:
+                // "{{ count($rows) }} rows".
+                $text .= '{{ '.$operand['source'].' }}';
             } else {
                 $text = null;
 

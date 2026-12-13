@@ -382,5 +382,5 @@ test('a concatenation is sent whole with its variables, never a piece of it', fu
         }
         PHP);
 
-    expect($texts)->toBe(["{\$this->user->name}'s Team", 'Error: {$e->getMessage()}', 'Saved {$this->count} of {$total} items.']);
+    expect($texts)->toBe(["{\$this->user->name}'s Team", 'Error: {$e->getMessage()}', 'Imported {{ count($rows) }} rows', 'Saved {$this->count} of {$total} items.']);
 });

@@ -166,7 +166,7 @@ class FileRewriter
                 $string['length'] = $chain['end'] - $chain['start'];
                 $string['text'] = $chain['text'];
                 $string['raw'] = '"'.$chain['text'].'"';
-                $string['quote'] = '"';
+                $string['quote'] = 'chain';
             }
 
             if ($string['line'] !== $change['line'] || $string['text'] !== $change['value']) {
@@ -179,7 +179,11 @@ class FileRewriter
                 continue;
             }
 
-            $arguments = $this->arguments($change, $string['quote'] === '"' ? 'php' : 'literal');
+            $arguments = $this->arguments($change, match ($string['quote']) {
+                '"' => 'php',
+                'chain' => 'chain',
+                default => 'literal',
+            });
 
             if ($arguments === null) {
                 $reason = self::UNMATCHED_PLACEHOLDERS;
@@ -584,6 +588,7 @@ class FileRewriter
                 $pattern .= match ($mode) {
                     'blade', 'html' => '(\{\{.*?\}\}|\{!!.*?!!\}|.+?)',
                     'php' => '(\{\$[^{}]*\}|\$[A-Za-z_]\w*(?:->\w+)*|.+?)',
+                    'chain' => '(\{\$[^{}]*\}|\{\{.*?\}\}|.+?)',
                     default => '(.+?)',
                 };
                 $names[] = strtoupper($part) === $part ? strtolower($part) : lcfirst($part);
@@ -638,6 +643,8 @@ class FileRewriter
                 return null;
             }
 
+            $expression = $match[1];
+        } elseif ($mode === 'chain' && (preg_match('/^\{\{\s*(.+?)\s*\}\}$/s', $segment, $match) || preg_match('/^\{(\$.+)\}$/s', $segment, $match))) {
             $expression = $match[1];
         } elseif ($mode === 'php' && (preg_match('/^\{(\$.+)\}$/s', $segment, $match) || preg_match('/^(\$[A-Za-z_]\w*(->\w+)*)$/', $segment, $match))) {
             $expression = $match[1];

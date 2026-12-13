@@ -290,3 +290,9 @@ test('a concatenation is replaced whole, its variables passed as placeholders', 
     expect($content)->toBe("<?php\n\$name = __('teams.personal', ['name' => \$this->user->name]);\n");
     token_get_all($content, TOKEN_PARSE);
 });
+
+test('a concatenation with an expression in it passes the expression on', function () {
+    [, $content] = rewrite($this->directory, 'Import.php', "<?php\n\$label = 'Imported '.count(\$rows).' rows';\n", 'Imported {{ count($rows) }} rows', 'import.done', 'Imported :count rows', ['count'], line: 2);
+
+    expect($content)->toBe("<?php\n\$label = __('import.done', ['count' => count(\$rows)]);\n");
+});
