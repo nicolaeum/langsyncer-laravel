@@ -98,8 +98,8 @@ class PhpScanner implements FileScanner
                 continue;
             }
 
-            // Skip doc blocks and single-line comments
-            if ($inDocBlock || preg_match('/^\s*\/\//', $line) || preg_match('/^\s*#/', $line)) {
+            // Skip doc blocks and single-line comments (#[...] is an attribute)
+            if ($inDocBlock || preg_match('/^\s*\/\//', $line) || preg_match('/^\s*#(?!\[)/', $line)) {
                 continue;
             }
 
@@ -192,8 +192,8 @@ class PhpScanner implements FileScanner
                     continue;
                 }
 
-                // Skip if matches skip patterns
-                if ($this->shouldSkip($text)) {
+                // Skip if matches skip patterns (a page title can be one word)
+                if ($this->shouldSkip($text) && ! $this->isPageTitle($line, $offset)) {
                     $skipped[] = ['text' => $text, 'reason' => 'pattern_match', 'line' => $lineNumber + 1];
 
                     continue;
@@ -235,24 +235,21 @@ class PhpScanner implements FileScanner
     }
 
     /**
-     * Leave out only what is plainly not text: strings without letters, and
-     * single tokens with no spaces (identifiers, keys, class names, paths,
-     * validation rules), which make up most literals in PHP code. Which of
-     * the rest are worth translating is decided by LangSyncer when the scan
-     * is processed.
+     * Leave out only what is plainly code (see CodeLiteral). Which of the
+     * rest are worth translating is decided by LangSyncer when the scan is
+     * processed.
      */
     private function shouldSkip(string $text): bool
     {
-        if (! preg_match('/\p{L}/u', $text)) {
-            return true;
-        }
+        return CodeLiteral::isCode($text);
+    }
 
-        // A word that ends a sentence ("Cancelled.") is text, not a key.
-        if (preg_match('/^\p{L}+[.!?]$/u', $text)) {
-            return false;
-        }
-
-        return (bool) preg_match('/^[\w\\\\.:\/|#@$,-]+$/u', $text);
+    /**
+     * Whether the string is the title in a Livewire #[Title('...')] attribute.
+     */
+    private function isPageTitle(string $line, int $offset): bool
+    {
+        return (bool) preg_match('/#\[\s*(?:[\w\\\\]*\\\\)?Title\s*\(\s*$/', substr($line, 0, $offset));
     }
 
     /**
@@ -277,6 +274,10 @@ class PhpScanner implements FileScanner
     private function detectElementType(string $line, int $offset, array $fileContext): string
     {
         $before = substr($line, max(0, $offset - 50), min($offset, 50));
+
+        if ($this->isPageTitle($line, $offset)) {
+            return 'page_title';
+        }
 
         // Check for user-facing method calls
         foreach (self::USER_FACING_METHODS as $method) {

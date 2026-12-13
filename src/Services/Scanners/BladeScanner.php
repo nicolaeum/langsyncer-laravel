@@ -30,6 +30,51 @@ class BladeScanner implements FileScanner
         'label',
     ];
 
+    /**
+     * Attributes whose value is never text (names are lowercase; a trailing *
+     * matches any suffix). Any other attribute, including unknown component
+     * props such as Flux's heading or badge, is still scanned.
+     */
+    private const NON_TEXT_ATTRIBUTES = [
+        // Identity, styling and behaviour
+        'class', 'id', 'name', 'type', 'value', 'style', 'key', 'slot', 'role', 'lang', 'dir', 'tabindex',
+        'wire:*', 'x-*', 'data-*',
+        // Links, forms and media
+        'href', 'src', 'srcset', 'sizes', 'for', 'method', 'action', 'enctype', 'rel', 'target',
+        'form', 'formaction', 'accept', 'autocomplete', 'inputmode', 'pattern', 'min', 'max',
+        'step', 'minlength', 'maxlength', 'rows', 'cols', 'colspan', 'rowspan', 'scope',
+        'loading', 'decoding', 'crossorigin', 'integrity', 'media', 'charset', 'http-equiv',
+        'property', 'download', 'referrerpolicy',
+        // Boolean attributes written with a value
+        'required', 'disabled', 'readonly', 'checked', 'selected', 'multiple', 'autofocus', 'hidden',
+        // ARIA state and references (aria-label and aria-description are text)
+        'aria-hidden', 'aria-controls', 'aria-labelledby', 'aria-describedby', 'aria-current',
+        'aria-expanded', 'aria-pressed', 'aria-selected', 'aria-checked', 'aria-haspopup',
+        'aria-live', 'aria-modal', 'aria-orientation', 'aria-owns', 'aria-busy', 'aria-atomic',
+        'aria-disabled', 'aria-invalid', 'aria-required', 'aria-level', 'aria-posinset', 'aria-setsize',
+        // Component props that set appearance (Flux and similar)
+        'variant', 'size', 'color', 'align', 'position', 'side', 'gap', 'level', 'kbd', 'as',
+        'icon', 'icon:*', 'icon-*', 'inset', 'mode', 'collapsible', 'route',
+        // SVG
+        'width', 'height', 'viewbox', 'd', 'fill', 'fill-*', 'stroke', 'stroke-*', 'xmlns', 'xmlns:*',
+        'points', 'transform', 'clip-path', 'clip-rule', 'cx', 'cy', 'r', 'rx', 'ry',
+        'x', 'y', 'x1', 'x2', 'y1', 'y2', 'opacity', 'version', 'preserveaspectratio',
+        'gradientunits', 'offset', 'stop-color', 'stop-opacity', 'text-anchor', 'dominant-baseline',
+    ];
+
+    /**
+     * A Blade directive: an @ that does not follow a word character (as in
+     * an email address) or another @ (an escaped @@), and whose name is not
+     * followed by a dot (as in @example.com).
+     */
+    private const DIRECTIVE = '(?<![\w@])@\w+(?![\w.]*\.\w)';
+
+    /**
+     * A directive with its arguments, if any (quotes and nested parentheses
+     * inside the arguments are respected).
+     */
+    private const DIRECTIVE_CALL = self::DIRECTIVE.'(?:[ \t]*(\((?:[^()\'"]++|\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"|(?1))*\)))?';
+
     public function getExtensions(): array
     {
         return ['blade.php'];
@@ -51,64 +96,235 @@ class BladeScanner implements FileScanner
         $skipped = [];
         $lines = explode("\n", $content);
 
-        // Track state for multi-line elements
-        $inScript = false;
-        $inStyle = false;
-        $inPhpBlock = false;
+        // Code and comments are blanked out (same length, same line breaks),
+        // so every offset and line number still points at the original file.
+        $template = $this->maskCode($content);
+        $templateLines = explode("\n", $template);
+        $phpRanges = $this->phpRanges($template);
+        $lineStart = 0;
+        $textLines = explode("\n", $this->maskTags($template));
 
         foreach ($lines as $lineNumber => $line) {
-            // Track script/style blocks
-            if (preg_match('/<script[^>]*>/i', $line)) {
-                $inScript = true;
-            }
-            if (preg_match('/<\/script>/i', $line)) {
-                $inScript = false;
+            $templateLine = $templateLines[$lineNumber];
+            $offsetOfLine = $lineStart;
+            $lineStart += strlen($line) + 1;
 
-                continue;
-            }
-            if (preg_match('/<style[^>]*>/i', $line)) {
-                $inStyle = true;
-            }
-            if (preg_match('/<\/style>/i', $line)) {
-                $inStyle = false;
-
-                continue;
-            }
-
-            // Skip script/style content
-            if ($inScript || $inStyle) {
-                continue;
-            }
-
-            // Track PHP blocks
-            if (preg_match('/@php\b/', $line)) {
-                $inPhpBlock = true;
-            }
-            if (preg_match('/@endphp\b/', $line)) {
-                $inPhpBlock = false;
-
-                continue;
-            }
-
-            // Skip @php blocks (handled by PHP scanner)
-            if ($inPhpBlock) {
+            if (trim($templateLine) === '') {
                 continue;
             }
 
             // Scan PHP string literals in Blade
-            $this->scanPhpStrings($filePath, $line, $lineNumber, $content, $candidates, $skipped);
+            $inPhp = fn (int $offset): bool => $this->inRanges($offsetOfLine + $offset, $phpRanges);
+            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $inPhp, $candidates, $skipped);
 
             // Scan translatable HTML attributes
-            $this->scanHtmlAttributes($filePath, $line, $lineNumber, $content, $candidates, $skipped);
+            $this->scanHtmlAttributes($filePath, $templateLine, $line, $lineNumber, $candidates, $skipped);
 
             // Scan plain HTML text content
-            $this->scanHtmlText($filePath, $line, $lineNumber, $content, $candidates, $skipped);
+            $this->scanHtmlText($filePath, $textLines[$lineNumber], $line, $lineNumber, $candidates, $skipped);
         }
 
         return [
             'candidates' => $candidates,
             'skipped' => $skipped,
         ];
+    }
+
+    /**
+     * Where the PHP in a template is: echoes and directive arguments.
+     *
+     * @return array<array{int, int}> start and end offsets
+     */
+    private function phpRanges(string $template): array
+    {
+        $ranges = [];
+
+        foreach (['/\{!!.*?!!\}/s', '/\{\{.*?\}\}/s', '/'.self::DIRECTIVE_CALL.'/s'] as $pattern) {
+            preg_match_all($pattern, $template, $matches, PREG_OFFSET_CAPTURE);
+
+            foreach ($matches[0] as [$code, $offset]) {
+                $ranges[] = [$offset, $offset + strlen($code)];
+            }
+        }
+
+        return $ranges;
+    }
+
+    private function inRanges(int $offset, array $ranges): bool
+    {
+        foreach ($ranges as [$start, $end]) {
+            if ($offset >= $start && $offset < $end) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Blank out everything in a template that is code or a comment: Blade
+     * and HTML comments, <?php ?> and @php blocks, <script> and <style>
+     * elements, and the JavaScript or PHP in Alpine (x-*, @event) and bound
+     * (:attr) attribute values. Each blanked character becomes a space and
+     * line breaks are kept.
+     */
+    private function maskCode(string $content): string
+    {
+        $patterns = [
+            '/\{\{--.*?--\}\}/s',
+            '/<!--.*?-->/s',
+            '/<\?(?:php\b|=).*?(?:\?>|\z)/s',
+            '/<(script|style)\b.*?(?:<\/\1\s*>|\z)/is',
+            '/(?<![\w@])@php\b(?!\s*\().*?(?:@endphp\b|\z)/s',
+            '/(?<![\w@])@php\s*(\((?:[^()]++|(?1))*\))/',
+            // Class and style lists: @class([...]), ->class([...]), 'class' => '...'
+            '/(?<![\w@])@(?:class|style)\s*(\((?:[^()]++|(?1))*\))/',
+            '/->(?:class|style)\s*(\((?:[^()]++|(?1))*\))/',
+            '/([\'"])(?:class|style)\1\s*=>\s*(?:\'[^\']*\'|"[^"]*")/',
+        ];
+
+        foreach ($patterns as $pattern) {
+            $content = preg_replace_callback($pattern, fn (array $match): string => $this->blank($match[0]), $content) ?? $content;
+        }
+
+        $content = preg_replace_callback(
+            '/(?<=\s)((?:x-|@|:)[\w\-:.]+)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
+            fn (array $match): string => $this->maskScriptAttribute($match),
+            $content
+        ) ?? $content;
+
+        return preg_replace_callback(
+            '/(?<=\s)([\w\-:.]+)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
+            fn (array $match): string => $this->maskPlainAttribute($match),
+            $content
+        ) ?? $content;
+    }
+
+    /**
+     * Blank out the value of an attribute that never holds text. A value
+     * made only of echoes loses its quotes, so the literals in the echoes
+     * are read as PHP (placeholder="{{ __('...') }}" sends nothing).
+     */
+    private function maskPlainAttribute(array $match): string
+    {
+        [$attribute, $name, $equals] = $match;
+
+        if (preg_match('/^(?:x-|@|:)/', $name)) {
+            return $attribute;
+        }
+
+        $quote = isset($match[4]) ? "'" : '"';
+        $value = $quote === "'" ? $match[4] : $match[3];
+
+        if ($this->isNonTextAttribute($name)) {
+            return $name.$equals.$this->blank($quote.$value.$quote);
+        }
+
+        $static = $this->withoutEchoes($value);
+
+        if ($static !== $value && ! preg_match('/\p{L}/u', $static)) {
+            return $name.$equals.' '.$value.' ';
+        }
+
+        return $attribute;
+    }
+
+    private function isNonTextAttribute(string $name): bool
+    {
+        $name = strtolower($name);
+
+        foreach (self::NON_TEXT_ATTRIBUTES as $pattern) {
+            if ($name === $pattern || (str_ends_with($pattern, '*') && str_starts_with($name, substr($pattern, 0, -1)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Blank out the value of an Alpine or bound attribute, keeping only the
+     * string literals in it that read like text and are not translated yet
+     * (as in :label="'Household name'"). Class and style bindings are
+     * blanked whole.
+     */
+    private function maskScriptAttribute(array $match): string
+    {
+        [, $name, $equals] = $match;
+        $quote = isset($match[4]) ? "'" : '"';
+        $value = $quote === "'" ? $match[4] : $match[3];
+        // The quotes are blanked too, so a literal kept inside is read on
+        // its own and not as part of the attribute value.
+        $prefix = $name.$equals.' ';
+
+        if (preg_match('/^(?::|x-bind:)(?:class|style)$/', $name)) {
+            return $prefix.$this->blank($value).' ';
+        }
+
+        $inner = $quote === '"' ? "'" : '"';
+        $masked = $this->blank($value);
+
+        if (preg_match_all('/'.$inner.'(?:[^'.$inner.'\\\\]|\\\\.)*'.$inner.'/', $value, $literals, PREG_OFFSET_CAPTURE)) {
+            foreach ($literals[0] as [$literal, $offset]) {
+                $text = substr($literal, 1, -1);
+                $translated = preg_match('/(?:__|trans|trans_choice|Lang::get)\s*\(\s*$/', substr($value, 0, $offset));
+
+                if (! $translated && $this->readsLikeText($text)) {
+                    $masked = substr_replace($masked, $literal, $offset, strlen($literal));
+                }
+            }
+        }
+
+        return $prefix.$masked.' ';
+    }
+
+    /**
+     * A string literal inside script reads like text when it has letters and
+     * is more than one bare token (a word that ends a sentence counts).
+     */
+    private function readsLikeText(string $text): bool
+    {
+        $text = trim($this->withoutEchoes($text));
+
+        return ! CodeLiteral::isCode($text)
+            && (preg_match('/\s/', $text) || preg_match('/^\p{L}+[.!?]$/u', $text));
+    }
+
+    /**
+     * The text left once the Blade echoes are taken out.
+     */
+    private function withoutEchoes(string $value): string
+    {
+        return preg_replace('/\{\{.*?\}\}|\{!!.*?!!\}/s', '', $value);
+    }
+
+    /**
+     * Blank out what is never plain text, even when split over several
+     * lines: echoes, directives with their arguments, and tags. Only the
+     * text between them is left.
+     */
+    private function maskTags(string $template): string
+    {
+        $patterns = [
+            '/\{!!.*?!!\}/s',
+            '/\{\{.*?\}\}/s',
+            '/'.self::DIRECTIVE_CALL.'/s',
+            '/<\/?[A-Za-z][\w:.\-]*(?>"[^"]*"|\'[^\']*\'|[^"\'>]+)*>/s',
+        ];
+
+        foreach ($patterns as $pattern) {
+            $template = preg_replace_callback($pattern, fn (array $match): string => $this->blank($match[0]), $template) ?? $template;
+        }
+
+        return $template;
+    }
+
+    /**
+     * Replace every character but line breaks with a space.
+     */
+    private function blank(string $code): string
+    {
+        return preg_replace('/[^\n]/', ' ', $code);
     }
 
     /**
@@ -119,6 +335,7 @@ class BladeScanner implements FileScanner
         string $line,
         int $lineNumber,
         string $fullContent,
+        \Closure $inPhp,
         array &$candidates,
         array &$skipped
     ): void {
@@ -135,6 +352,14 @@ class BladeScanner implements FileScanner
 
                 if ($this->isAlreadyTranslated($line, $offset)) {
                     $skipped[] = ['text' => $text, 'reason' => 'already_translated', 'line' => $lineNumber + 1];
+
+                    continue;
+                }
+
+                // Inside an echo or a directive the literal is PHP: keys,
+                // identifiers and the like are left out as in PHP files.
+                if ($inPhp($offset) && CodeLiteral::isCode($text)) {
+                    $skipped[] = ['text' => $text, 'reason' => 'code', 'line' => $lineNumber + 1];
 
                     continue;
                 }
@@ -162,8 +387,8 @@ class BladeScanner implements FileScanner
     private function scanHtmlAttributes(
         string $filePath,
         string $line,
+        string $originalLine,
         int $lineNumber,
-        string $fullContent,
         array &$candidates,
         array &$skipped
     ): void {
@@ -178,7 +403,7 @@ class BladeScanner implements FileScanner
                     }
 
                     // Skip if it contains Blade/PHP syntax
-                    if (preg_match('/(\{\{|\{\!\!|@|\$)/', $text)) {
+                    if (preg_match('/\{\{|\{!!|\$|'.self::DIRECTIVE.'/', $text)) {
                         $skipped[] = ['text' => $text, 'reason' => 'contains_blade', 'line' => $lineNumber + 1];
 
                         continue;
@@ -189,7 +414,7 @@ class BladeScanner implements FileScanner
                         line: $lineNumber + 1,
                         offset: $offset,
                         text: $text,
-                        context: $line,
+                        context: $originalLine,
                         elementType: $attr.'_attr',
                         fileType: 'blade',
                         metadata: [
@@ -207,14 +432,14 @@ class BladeScanner implements FileScanner
      */
     private function scanHtmlText(
         string $filePath,
+        string $textLine,
         string $line,
         int $lineNumber,
-        string $fullContent,
         array &$candidates,
         array &$skipped
     ): void {
         // Remove Blade/PHP constructs
-        $cleaned = $this->removeBladeConstructs($line);
+        $cleaned = $this->removeBladeConstructs($textLine);
 
         // Remove HTML tags to get text content
         $textOnly = strip_tags($cleaned);
@@ -286,6 +511,8 @@ class BladeScanner implements FileScanner
     private function detectElementType(string $line, int $offset): string
     {
         $before = substr($line, max(0, $offset - 50), min($offset, 50));
+        // Attribute patterns need the opening quote, which is at $offset.
+        $beforeValue = substr($line, max(0, $offset - 50), min($offset, 50) + 1);
 
         // Check for specific element patterns
         if (preg_match('/<(h[1-6])[^>]*>$/i', $before, $m)) {
@@ -312,13 +539,13 @@ class BladeScanner implements FileScanner
         if (preg_match('/<li[^>]*>$/i', $before)) {
             return 'list_item';
         }
-        if (preg_match('/placeholder\s*=\s*["\']$/i', $before)) {
+        if (preg_match('/placeholder\s*=\s*["\']$/i', $beforeValue)) {
             return 'placeholder';
         }
-        if (preg_match('/title\s*=\s*["\']$/i', $before)) {
+        if (preg_match('/title\s*=\s*["\']$/i', $beforeValue)) {
             return 'title_attr';
         }
-        if (preg_match('/alt\s*=\s*["\']$/i', $before)) {
+        if (preg_match('/alt\s*=\s*["\']$/i', $beforeValue)) {
             return 'alt_attr';
         }
 
@@ -378,9 +605,10 @@ class BladeScanner implements FileScanner
      */
     private function isInAttribute(string $line, int $offset): bool
     {
-        $before = substr($line, 0, $offset);
+        // The offset points at the opening quote: look up to and including it.
+        $before = substr($line, 0, $offset + 1);
 
-        return (bool) preg_match('/\w+\s*=\s*["\']$/i', $before);
+        return (bool) preg_match('/[\w\-:.]+\s*=\s*["\']$/', $before);
     }
 
     /**
@@ -421,7 +649,7 @@ class BladeScanner implements FileScanner
         // Remove escaped output
         $line = preg_replace('/\{\{.*?\}\}/s', '', $line);
         // Remove Blade directives
-        $line = preg_replace('/@\w+(\((?:[^()]*|\((?:[^()]*|\([^()]*\))*\))*\))?/s', '', $line);
+        $line = preg_replace('/'.self::DIRECTIVE.'(?:[ \t]*(\((?:[^()]++|(?1))*\)))?/', '', $line);
         // Remove PHP tags
         $line = preg_replace('/<\?php.*?\?>/s', '', $line);
         $line = preg_replace('/<\?=.*?\?>/s', '', $line);
