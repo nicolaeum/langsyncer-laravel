@@ -366,3 +366,21 @@ test('sample and fake data are not sent', function () {
     expect(phpTexts('app/Support/SampleEmails.php', $code))->toBe([])
         ->and(phpTexts('app/Support/Emails.php', $code))->toContain('As we said on the phone, delivery is free.');
 });
+
+test('a concatenation is sent whole with its variables, never a piece of it', function () {
+    $texts = phpTexts('app/Livewire/Concerns/HasTeams.php', <<<'PHP'
+        <?php
+        trait HasTeams
+        {
+            public function createPersonalTeam(): void
+            {
+                $name = $this->user->name."'s Team";
+                $error = 'Error: '.$e->getMessage();
+                $label = 'Imported '.count($rows).' rows';
+                session()->flash('status', 'Saved '.$this->count.' of '.$total.' items.');
+            }
+        }
+        PHP);
+
+    expect($texts)->toBe(["{\$this->user->name}'s Team", 'Error: {$e->getMessage()}', 'Saved {$this->count} of {$total} items.']);
+});

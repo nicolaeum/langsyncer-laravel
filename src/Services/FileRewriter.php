@@ -157,6 +157,18 @@ class FileRewriter
         $reason = 'The text was not found on that line.';
 
         foreach (PhpStrings::find($code) as $string) {
+            // A whole concatenation ("{$user->name}'s Team") is replaced
+            // from its first part to its last.
+            $chain = $string['chain'];
+
+            if ($chain !== null && $chain['first'] && $chain['text'] === $change['value']) {
+                $string['position'] = $chain['start'];
+                $string['length'] = $chain['end'] - $chain['start'];
+                $string['text'] = $chain['text'];
+                $string['raw'] = '"'.$chain['text'].'"';
+                $string['quote'] = '"';
+            }
+
             if ($string['line'] !== $change['line'] || $string['text'] !== $change['value']) {
                 continue;
             }

@@ -219,7 +219,7 @@ class PhpStrings
                         $raw .= '"';
                     }
 
-                    $strings[] = self::describe($tokens, $i, $end, $raw, $stack, $inConst, $property, $classExtends) + ['enum_case' => $inCase, 'assigned_to' => $assign[0] ?? null];
+                    $strings[] = self::describe($tokens, $i, $end, $raw, $stack, $inConst, $property, $classExtends) + ['enum_case' => $inCase, 'assigned_to' => $assign[0] ?? null, 'chain' => null, 'token' => $i];
 
                     if ($stack !== []) {
                         $stack[count($stack) - 1]['last_string'] = substr($raw, 1, -1);
@@ -235,7 +235,151 @@ class PhpStrings
             }
         }
 
+        foreach ($strings as $index => $string) {
+            if ($string['concatenated']) {
+                $strings[$index]['chain'] = self::chain($tokens, $string['token']);
+            }
+        }
+
         return $strings;
+    }
+
+    /**
+     * The concatenation a string is part of: its span, whether the string
+     * is the first literal in it, and its text with the variables written
+     * as {$...} ($user->name."'s Team" is "{$user->name}'s Team"), or null
+     * text when an operand is more than a variable, property or method
+     * call without arguments.
+     *
+     * @return array{start: int, end: int, first: bool, text: ?string}
+     */
+    private static function chain(array $tokens, int $index): array
+    {
+        $operands = [self::operandAt($tokens, $index, 1)];
+        $first = true;
+
+        // Operands to the left, then to the right, across "." operators.
+        for ($i = $operands[0]['from'] - 1; ($dot = self::previousSignificantIndex($tokens, $i + 1)) !== null && $tokens[$dot][1] === '.';) {
+            $operand = self::operandAt($tokens, $dot - 1, -1);
+            array_unshift($operands, $operand);
+            $first = $first && ! $operand['literal'];
+            $i = $operand['from'] - 1;
+        }
+
+        for ($i = end($operands)['to']; ($dot = self::nextSignificantIndex($tokens, $i)) !== null && $tokens[$dot][1] === '.';) {
+            $operand = self::operandAt($tokens, $dot + 1, 1);
+            $operands[] = $operand;
+            $i = $operand['to'];
+        }
+
+        $text = '';
+
+        foreach ($operands as $operand) {
+            if ($operand['literal']) {
+                $text .= $operand['text'];
+            } elseif (preg_match('/^\$[A-Za-z_]\w*(->\w+(\(\))?)*$/', $operand['source'])) {
+                $text .= '{'.$operand['source'].'}';
+            } else {
+                $text = null;
+
+                break;
+            }
+        }
+
+        return [
+            'start' => $tokens[$operands[0]['from']][3],
+            'end' => $tokens[end($operands)['to']][3] + strlen($tokens[end($operands)['to']][1]),
+            'first' => $first,
+            'text' => $text,
+        ];
+    }
+
+    /**
+     * The operand of a concatenation that starts (direction 1) or ends
+     * (direction -1) at a token: a string literal, or an expression up to
+     * the next operator or separator outside brackets.
+     *
+     * @return array{from: int, to: int, literal: bool, text: ?string, source: string}
+     */
+    private static function operandAt(array $tokens, int $at, int $direction): array
+    {
+        $at = $direction === 1 ? (self::nextSignificantIndex($tokens, $at - 1) ?? $at) : (self::previousSignificantIndex($tokens, $at + 1) ?? $at);
+        [$id, $text] = $tokens[$at];
+
+        if ($id === T_CONSTANT_ENCAPSED_STRING) {
+            return ['from' => $at, 'to' => $at, 'literal' => true, 'text' => self::decode($text), 'source' => $text];
+        }
+
+        // An interpolated string: from quote to quote.
+        if ($text === '"') {
+            $other = $at;
+            $depth = 0;
+
+            do {
+                $other += $direction;
+                $t = $tokens[$other] ?? null;
+
+                if ($t === null) {
+                    break;
+                }
+
+                if ($t[0] === T_CURLY_OPEN || $t[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
+                    $depth += $direction;
+                } elseif ($t[1] === '}') {
+                    $depth -= $direction;
+                }
+            } while ($t[1] !== '"' || $depth !== 0);
+
+            [$from, $to] = $direction === 1 ? [$at, $other] : [$other, $at];
+            $source = implode('', array_map(fn (array $token): string => $token[1], array_slice($tokens, $from, $to - $from + 1)));
+
+            return ['from' => $from, 'to' => $to, 'literal' => true, 'text' => stripcslashes(substr($source, 1, -1)), 'source' => $source];
+        }
+
+        $depth = 0;
+        $i = $at;
+
+        for ($next = $at; isset($tokens[$next]); $next += $direction) {
+            $t = $tokens[$next][1];
+
+            if (in_array($t, $direction === 1 ? ['(', '['] : [')', ']'], true)) {
+                $depth++;
+            } elseif (in_array($t, $direction === 1 ? [')', ']'] : ['(', '['], true)) {
+                if ($depth === 0) {
+                    break;
+                }
+                $depth--;
+            } elseif ($depth === 0 && (in_array($t, ['.', ',', ';', '?', ':', '=', '{', '}'], true) || in_array($tokens[$next][0], [T_DOUBLE_ARROW, T_RETURN, T_ECHO, T_COALESCE, T_CONCAT_EQUAL, T_OPEN_TAG, T_BOOLEAN_AND, T_BOOLEAN_OR, T_IS_EQUAL, T_IS_IDENTICAL], true))) {
+                break;
+            }
+
+            if (! in_array($tokens[$next][0], self::IGNORABLE, true)) {
+                $i = $next;
+            }
+        }
+
+        [$from, $to] = $direction === 1 ? [$at, $i] : [$i, $at];
+        $source = trim(implode('', array_map(fn (array $token): string => $token[1], array_slice($tokens, $from, $to - $from + 1))));
+
+        return ['from' => $from, 'to' => $to, 'literal' => false, 'text' => null, 'source' => $source];
+    }
+
+    private static function decode(string $literal): string
+    {
+        $inner = substr($literal, 1, -1);
+
+        return $literal[0] === '"' ? stripcslashes($inner) : str_replace(['\\\\', "\\'"], ['\\', "'"], $inner);
+    }
+
+    private static function nextSignificantIndex(array $tokens, int $i): ?int
+    {
+        for ($j = $i + 1, $count = count($tokens); $j < $count; $j++) {
+            if (! in_array($tokens[$j][0], self::IGNORABLE, true)) {
+                return $j;
+            }
+        }
+
+        return null;
     }
 
     /**

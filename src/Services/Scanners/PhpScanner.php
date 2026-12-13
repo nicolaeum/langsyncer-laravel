@@ -266,6 +266,20 @@ class PhpScanner implements FileScanner
                 continue;
             }
 
+            // A piece of a concatenation is not text on its own: the whole
+            // of it is sent once, its variables as {$...} placeholders
+            // ($user->name."'s Team" is "{$user->name}'s Team"), when every
+            // part is a string or a plain variable.
+            if ($string['chain'] !== null) {
+                if ($string['chain']['text'] === null || ! $string['chain']['first']) {
+                    $skipped[] = ['text' => $string['text'], 'reason' => 'fragment', 'line' => $string['line']];
+
+                    continue;
+                }
+
+                $string['text'] = $string['chain']['text'];
+            }
+
             // Sample and fake data: fixtures, demos, generated test content.
             if ($sample) {
                 $skipped[] = ['text' => $string['text'], 'reason' => 'sample_data', 'line' => $string['line']];
@@ -305,6 +319,7 @@ class PhpScanner implements FileScanner
                         'named' => $string['named'],
                         'key' => $string['key'],
                         'concatenated' => $string['concatenated'] ?: null,
+                        'concatenation' => $string['chain'] !== null ?: null,
                         'constant_expression' => $string['constant'] ?: null,
                         'attribute' => $string['attribute'],
                         'multiline' => str_contains($string['raw'], "\n") ?: null,

@@ -274,3 +274,19 @@ test('plain text is found with the entities it has in the source', function () {
 
     expect($content)->toBe("<p>{{ __('legal.terms') }}</p>");
 });
+
+test('a concatenation is replaced whole, its variables passed as placeholders', function () {
+    [, $content] = rewrite(
+        $this->directory,
+        'HasTeams.php',
+        "<?php\n\$name = \$this->user->name.\"'s Team\";\n",
+        "{\$this->user->name}'s Team",
+        'teams.personal',
+        ":name's Team",
+        ['name'],
+        line: 2,
+    );
+
+    expect($content)->toBe("<?php\n\$name = __('teams.personal', ['name' => \$this->user->name]);\n");
+    token_get_all($content, TOKEN_PARSE);
+});
