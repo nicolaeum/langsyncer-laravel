@@ -22,10 +22,10 @@ afterEach(fn () => File::deleteDirectory($this->directory));
  *
  * @return array{0: array, 1: string}
  */
-function rewrite(string $directory, string $name, string $content, string $text, string $key = 'app.text', ?string $finalValue = null, array $params = []): array
+function rewrite(string $directory, string $name, string $content, string $text, string $key = 'app.text', ?string $finalValue = null, array $params = [], ?int $line = null): array
 {
     File::put($path = $directory.'/'.$name, $content);
-    $line = collect(explode("\n", $content))->search(fn (string $line): bool => str_contains($line, $text)) + 1;
+    $line ??= collect(explode("\n", $content))->search(fn (string $line): bool => str_contains($line, $text)) + 1;
 
     $result = (new FileRewriter)->apply([[
         'id' => 'review-1',
@@ -232,4 +232,45 @@ test('a string that cuts through an echo is left as it is', function () {
 
     expect($content)->toBe($template)
         ->and($result['total_changes'])->toBe(0);
+});
+
+/**
+ * Render a template before and after the rewrite, with the translation
+ * holding the original text, and say whether the output is the same.
+ */
+function rendersTheSame(string $before, string $after, string $key, string $value, array $data): bool
+{
+    [$group, $item] = explode('.', $key, 2);
+    app('translator')->addLines([$group.'.'.$item => $value], 'en');
+
+    $normalise = fn (string $html): string => trim(preg_replace('/\s+/', ' ', $html));
+
+    return $normalise(Blade::render($before, $data)) === $normalise(Blade::render($after, $data));
+}
+
+test('a sentence with markup is printed raw, its echoes escaped, and renders the same', function () {
+    $template = "<li><strong>Upload a folder.</strong> Drop {{ \$name }}'s whole <code>lang/</code> directory in.</li>";
+    $text = "<strong>Upload a folder.</strong> Drop {{ \$name }}'s whole <code>lang/</code> directory in.";
+    $final = "<strong>Upload a folder.</strong> Drop :name's whole <code>lang/</code> directory in.";
+
+    [, $content] = rewrite($this->directory, 'help.blade.php', $template, $text, 'onboarding.upload', $final, ['name']);
+
+    expect($content)->toBe("<li>{!! __('onboarding.upload', ['name' => e(\$name)]) !!}</li>")
+        ->and(compilesToValidPhp($content))->toBeTrue()
+        ->and(rendersTheSame($template, $content, 'onboarding.upload', $final, ['name' => '<b>Ann</b>']))->toBeTrue();
+});
+
+test('a sentence over several lines is found with any whitespace between its words', function () {
+    $template = "<p>\n    Here is the part that changes how\n    you work.\n</p>";
+
+    [$result, $content] = rewrite($this->directory, 'go-live.blade.php', $template, 'Here is the part that changes how you work.', 'onboarding.go_live', line: 2);
+
+    expect($content)->toBe("<p>\n    {{ __('onboarding.go_live') }}\n</p>")
+        ->and($result['applied'])->toBe(['review-1' => 1]);
+});
+
+test('plain text is found with the entities it has in the source', function () {
+    [, $content] = rewrite($this->directory, 'terms.blade.php', '<p>Terms &amp; conditions</p>', 'Terms & conditions', 'legal.terms');
+
+    expect($content)->toBe("<p>{{ __('legal.terms') }}</p>");
 });

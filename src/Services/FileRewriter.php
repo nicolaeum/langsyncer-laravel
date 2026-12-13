@@ -199,9 +199,32 @@ class FileRewriter
         $edits = [];
         $reason = 'The text was not found on that line.';
 
-        for ($at = strpos($content, $text, $lineStart); $at !== false && $at < $lineEnd; $at = strpos($content, $text, $at + 1)) {
-            $end = $at + strlen($text);
+        $html = $this->hasMarkup($text);
+
+        foreach ($this->occurrences($content, $text, $lineStart, $lineEnd) as [$at, $end]) {
             $region = $this->regionAt($regions, $at, $end);
+
+            // A sentence with inline markup is HTML: its translation keeps
+            // the markup and is printed raw, with its echoes escaped.
+            if ($html) {
+                if ($region !== null || $this->isBoundedByLetters($content, $at, $end) || $this->cutsThroughCode($regions, $at, $end)) {
+                    $reason = 'The text with markup is not whole on that line.';
+
+                    continue;
+                }
+
+                $arguments = $this->arguments($change, 'html');
+
+                if ($arguments === null) {
+                    $reason = self::UNMATCHED_PLACEHOLDERS;
+
+                    continue;
+                }
+
+                $edits[] = ['start' => $at, 'length' => $end - $at, 'replacement' => '{!! '.$this->phpCall($change['key'], $arguments).' !!}'];
+
+                continue;
+            }
 
             if ($region === null) {
                 // Text between tags, as a whole word or phrase, that does not
@@ -218,7 +241,7 @@ class FileRewriter
                     continue;
                 }
 
-                $edits[] = ['start' => $at, 'length' => strlen($text), 'replacement' => '{{ '.$this->phpCall($change['key'], $arguments).' }}'];
+                $edits[] = ['start' => $at, 'length' => $end - $at, 'replacement' => '{{ '.$this->phpCall($change['key'], $arguments).' }}'];
 
                 continue;
             }
@@ -271,7 +294,7 @@ class FileRewriter
                 continue;
             }
 
-            $edits[] = ['start' => $at, 'length' => strlen($text), 'replacement' => '{{ '.$this->phpCall($change['key'], $arguments).' }}'];
+            $edits[] = ['start' => $at, 'length' => $end - $at, 'replacement' => '{{ '.$this->phpCall($change['key'], $arguments).' }}'];
         }
 
         return [$edits, $edits === [] ? $reason : null];
@@ -300,7 +323,7 @@ class FileRewriter
         };
 
         $add('/\{\{--.*?--\}\}|<!--.*?-->/s', 'skip');
-        $add('/<(script|style|pre|code)\b.*?(?:<\/\1\s*>|\z)/is', 'skip');
+        $add('/<(script|style|pre)\b.*?(?:<\/\1\s*>|\z)/is', 'skip');
         $add('/<\?(?:php\b|=).*?(?:\?>|\z)/s', 'php');
         $add('/(?<![\w@])@php\b(?!\s*\().*?(?:@endphp\b|\z)/s', 'php');
         $add('/\{!!.*?!!\}|\{\{.*?\}\}/s', 'php');
@@ -399,6 +422,52 @@ class FileRewriter
     }
 
     /**
+     * Where the text starts on the line, as [start, end] offsets. The text
+     * is matched with any whitespace between its words (it may run over
+     * several lines), and plain text also with its HTML entities (&amp;).
+     *
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function occurrences(string $content, string $text, int $lineStart, int $lineEnd): array
+    {
+        $entities = ['&' => '(?:&|&amp;)', '"' => '(?:"|&quot;)', "'" => "(?:'|&\\#0?39;|&apos;)", '<' => '(?:<|&lt;)', '>' => '(?:>|&gt;)', "\u{a0}" => '(?:\x{a0}|&nbsp;)'];
+        $plain = ! $this->hasMarkup($text);
+        $words = preg_split('/\s+/u', trim($text));
+        $pattern = implode('\s+', array_map(function (string $word) use ($plain, $entities): string {
+            if (! $plain) {
+                return preg_quote($word, '/');
+            }
+
+            // Each character that may be written as an entity in the source
+            // matches either way.
+            $parts = preg_split('/([&"\'<>\x{a0}])/u', $word, -1, PREG_SPLIT_DELIM_CAPTURE);
+
+            return implode('', array_map(fn (string $part, int $index): string => $index % 2 === 1 ? $entities[$part] : preg_quote($part, '/'), $parts, array_keys($parts)));
+        }, $words));
+
+        // Spaces at the ends are part of a string literal ('Week ').
+        $pattern = (preg_match('/^\s/u', $text) ? '\s+' : '').$pattern.(preg_match('/\s$/u', $text) ? '\s+' : '');
+        $found = [];
+
+        if (preg_match_all('/'.$pattern.'/u', $content, $matches, PREG_OFFSET_CAPTURE, $lineStart)) {
+            foreach ($matches[0] as [$match, $offset]) {
+                if ($offset >= $lineEnd) {
+                    break;
+                }
+
+                $found[] = [$offset, $offset + strlen($match)];
+            }
+        }
+
+        return $found;
+    }
+
+    private function hasMarkup(string $text): bool
+    {
+        return preg_match('/<\/?[A-Za-z][\w:-]*(\s[^>]*)?\/?>/', $text) === 1;
+    }
+
+    /**
      * Whether text crosses the edge of a piece of code or a tag. Whole
      * echoes inside the text are fine.
      */
@@ -409,7 +478,7 @@ class FileRewriter
             $inside = $region['start'] >= $start && $region['end'] <= $end;
             $around = $region['start'] <= $start && $region['end'] >= $end;
 
-            if ($overlaps && ! $around && ! ($inside && $region['type'] === 'php')) {
+            if ($overlaps && ! $around && ! ($inside && $region['type'] !== 'skip')) {
                 return true;
             }
         }
@@ -501,7 +570,7 @@ class FileRewriter
                 // A whole echo or variable first, so two placeholders side by
                 // side split where the source does.
                 $pattern .= match ($mode) {
-                    'blade' => '(\{\{.*?\}\}|.+?)',
+                    'blade', 'html' => '(\{\{.*?\}\}|\{!!.*?!!\}|.+?)',
                     'php' => '(\{\$[^{}]*\}|\$[A-Za-z_]\w*(?:->\w+)*|.+?)',
                     default => '(.+?)',
                 };
@@ -523,7 +592,7 @@ class FileRewriter
             // A value that is part code, part text cannot be passed on.
             $segment = trim($values[$index + 1]);
 
-            if ($mode === 'blade' && str_contains($segment, '{{') && ! preg_match('/^\{\{(?:(?!\}\}).)*\}\}$/s', $segment)) {
+            if (in_array($mode, ['blade', 'html'], true) && (str_contains($segment, '{{') || str_contains($segment, '{!!')) && ! preg_match('/^\{!!(?:(?!!!\}).)*!!\}$/s', $segment) && ! preg_match('/^\{\{(?:(?!\}\}).)*\}\}$/s', $segment)) {
                 return null;
             }
 
@@ -548,7 +617,15 @@ class FileRewriter
         $segment = trim($segment);
         $expression = null;
 
-        if ($mode === 'blade' && preg_match('/^\{\{\s*(.+?)\s*\}\}$/s', $segment, $match)) {
+        if (in_array($mode, ['blade', 'html'], true) && preg_match('/^\{\{\s*(.+?)\s*\}\}$/s', $segment, $match)) {
+            // Printed raw with the translation, so escaped as {{ }} did.
+            $expression = $mode === 'html' ? 'e('.$match[1].')' : $match[1];
+        } elseif (preg_match('/^\{!!\s*(.+?)\s*!!\}$/s', $segment, $match)) {
+            if ($mode !== 'html') {
+                // A raw value would be escaped by {{ }}: not the same output.
+                return null;
+            }
+
             $expression = $match[1];
         } elseif ($mode === 'php' && (preg_match('/^\{(\$.+)\}$/s', $segment, $match) || preg_match('/^(\$[A-Za-z_]\w*(->\w+)*)$/', $segment, $match))) {
             $expression = $match[1];

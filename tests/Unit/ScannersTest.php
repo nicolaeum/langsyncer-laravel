@@ -454,7 +454,7 @@ test('php: keys with wildcards, regular expressions and SQL are not sent', funct
     expect(textsFound($result))->toBe(['Update your profile', 'Delete this dish?']);
 });
 
-test('blade: code samples in pre, code, kbd and samp are not text', function () {
+test('blade: a code block is not text, inline code stays inside its sentence', function () {
     $result = (new BladeScanner)->scanFile('resources/views/tools/plural-tester.blade.php', <<<'BLADE'
         <pre><code class="language-bash">curl --request POST \
             --header "Accept: application/json"</code></pre>
@@ -466,7 +466,7 @@ test('blade: code samples in pre, code, kbd and samp are not text', function () 
         ->not->toContain('curl --request POST \\')
         ->not->toContain('Accept: application/json')
         ->not->toContain('Ctrl K')
-        ->and(collect(textsFound($result))->filter(fn (string $text): bool => str_contains($text, 'trans_choice')))->toBeEmpty();
+        ->toContain('Press <kbd>Ctrl K</kbd> to search', "Laravel's <code>trans_choice()</code> picks between forms.");
 });
 
 test('blade: sections and stacks of styles and scripts are not text', function () {
