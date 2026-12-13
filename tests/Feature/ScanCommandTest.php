@@ -167,3 +167,25 @@ test('candidates go to the server with their path relative to the app', function
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'process-raw')
         && collect($request['candidates'])->pluck('file')->all() === ['resources/views/welcome.blade.php']);
 });
+
+test('the app name is not sent: it is a brand', function () {
+    config()->set('app.name', 'Oceanic Saunas');
+    File::put($this->views.'/footer.blade.php', <<<'BLADE'
+        <img src="/logo.png" alt="Oceanic Saunas">
+        <p>&copy; {{ date('Y') }} Oceanic Saunas.</p>
+        <p>Oceanic Saunas ships to all of Europe</p>
+        BLADE);
+
+    Http::fake(['*/api/scanner/process-raw' => fn (Request $request) => Http::response(serverAnswer($request, access: false))]);
+
+    $this->artisan('translator:scan')->assertExitCode(0);
+
+    Http::assertSent(function (Request $request): bool {
+        $texts = collect($request['candidates'])->pluck('text');
+
+        return str_contains($request->url(), 'process-raw')
+            && $texts->contains('Oceanic Saunas ships to all of Europe')
+            && ! $texts->contains('Oceanic Saunas')
+            && ! $texts->contains(fn (string $text): bool => str_contains($text, '©'));
+    });
+});

@@ -239,6 +239,18 @@ class ScanCommand extends Command
     }
 
     /**
+     * The words of a text, lowercased, without echoes, years, the copyright
+     * sign and punctuation: "© {{ date('Y') }} Acme Inc." is "acme inc".
+     */
+    private function brandWords(string $text): string
+    {
+        $text = preg_replace('/\{\{.*?\}\}|&copy;?|©|\b\d{4}\b/u', ' ', $text);
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY);
+
+        return implode(' ', $words);
+    }
+
+    /**
      * What the server needs from each candidate to judge it.
      *
      * @param  array<int, ScanCandidate>  $candidates
@@ -246,6 +258,14 @@ class ScanCommand extends Command
      */
     private function rawCandidates(array $candidates): array
     {
+        // The app's own name (a logo's alt text, "© 2026 Acme") is a brand,
+        // the same in every language.
+        $appName = $this->brandWords((string) config('app.name'));
+        $candidates = array_values(array_filter(
+            $candidates,
+            fn (ScanCandidate $candidate): bool => $appName === '' || $this->brandWords($candidate->text) !== $appName,
+        ));
+
         // A file that is not valid UTF-8 would make the whole batch fail to
         // encode as JSON; invalid bytes are replaced instead.
         return array_map(fn (ScanCandidate $candidate): array => [
