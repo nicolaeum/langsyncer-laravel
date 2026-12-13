@@ -93,3 +93,24 @@ test('storing sends batches and adds up what was created and skipped', function 
 
     Http::assertSent(fn (Request $request): bool => count($request['candidates']) <= 2);
 });
+
+test('a key no project has says the key is not valid for that server and names it', function () {
+    Http::fake(['*' => Http::response(['error' => 'Project not found'], 404)]);
+
+    expect(fn () => (new ScannerApiClient('https://staging.langsyncer.test', 'wrong-key'))->processRaw([rawCandidate(1)]))
+        ->toThrow(RuntimeException::class, 'The API key is not valid for https://staging.langsyncer.test');
+});
+
+test('a rejected key says the key is not valid for that server', function () {
+    Http::fake(['*' => Http::response(['error' => 'Invalid API key'], 401)]);
+
+    expect(fn () => (new ScannerApiClient('https://api.test/', 'wrong-key'))->getPendingApply())
+        ->toThrow(RuntimeException::class, 'The API key is not valid for https://api.test.');
+});
+
+test('a 404 that is not about the project points at the API URL instead', function () {
+    Http::fake(['*' => Http::response(['message' => 'Not Found'], 404)]);
+
+    expect(fn () => (new ScannerApiClient('https://example.test', 'key'))->processRaw([rawCandidate(1)]))
+        ->toThrow(RuntimeException::class, 'https://example.test answered 404 Not Found to the scanner API');
+});

@@ -135,3 +135,12 @@ test('it warns when CLI_TRANSLATOR_API_URL is not set and production is used', f
         ->expectsOutputToContain('CLI_TRANSLATOR_API_URL is not set in .env, so the production default (https://api.langsyncer.com) is used')
         ->assertExitCode(0);
 });
+
+test('an API key the server does not know fails naming the URL it connected to', function () {
+    Http::fake(['*' => Http::response(['error' => 'Project not found'], 404)]);
+
+    $this->artisan('translator:scan', ['--yes' => true])
+        ->expectsOutputToContain('The API key is not valid for https://api.test')
+        ->doesntExpectOutputToContain('Resource not found')
+        ->assertExitCode(1);
+});

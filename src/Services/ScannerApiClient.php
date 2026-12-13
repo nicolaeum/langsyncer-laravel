@@ -40,7 +40,7 @@ class ScannerApiClient
 
         if (empty($this->apiKey)) {
             throw new \RuntimeException(
-                'Translator API key not configured. Provide api_key or set TRANSLATOR_API_KEY in your .env file.'
+                'Translator API key not configured. Provide api_key or set CLI_TRANSLATOR_API_KEY in your .env file.'
             );
         }
     }
@@ -315,6 +315,15 @@ class ScannerApiClient
             );
         }
 
+        // LangSyncer answers 404 "Project not found" when no project has the
+        // key: the key is wrong, or it belongs to another LangSyncer server.
+        if ($status === 401 || ($status === 404 && ($body['error'] ?? null) === 'Project not found')) {
+            throw new \RuntimeException(
+                "The API key is not valid for {$this->baseUrl}. Check CLI_TRANSLATOR_API_KEY, "
+                .'and that CLI_TRANSLATOR_API_URL points to the LangSyncer server the key was created on.'
+            );
+        }
+
         if (in_array($status, [400, 422]) && isset($body['errors'])) {
             $errors = collect($body['errors'])->flatten()->implode(', ');
 
@@ -323,9 +332,8 @@ class ScannerApiClient
 
         $message = match ($status) {
             400 => 'Bad request: '.($body['message'] ?? json_encode($body)),
-            401 => 'Invalid API key. Check your TRANSLATOR_API_KEY configuration.',
             403 => 'Access denied. Your API key may not have permission for this operation.',
-            404 => 'Resource not found. Check that the project ID is correct.',
+            404 => "{$this->baseUrl} answered 404 Not Found to the scanner API. Check that CLI_TRANSLATOR_API_URL points to a LangSyncer server.",
             422 => 'Validation error: '.($body['message'] ?? 'Invalid data provided.'),
             429 => 'Rate limit exceeded. Please wait before making more requests.',
             500 => 'Server error. Please try again later.',
