@@ -339,3 +339,30 @@ test('arrays and match blocks keyed by locale are already translations', functio
 
     expect($texts)->toBe(['Still open', 'Closed for good']);
 });
+
+test('prompts and messages for an AI model are not sent', function () {
+    $texts = phpTexts('app/Livewire/InvoiceParser.php', <<<'PHP'
+        <?php
+        class InvoiceParser extends Component
+        {
+            public function parse()
+            {
+                $prompt = "Write in plain British English.";
+                $prompt .= "\nThe family refuses: {$dislikes}. Work around it.";
+                $blocks = [['type' => 'text', 'text' => 'Parse this invoice and extract the data in JSON.']];
+                $messages = [['role' => 'user', 'content' => 'Translate the next lines into Spanish.']];
+                $answer = Prism::text()->withSystemPrompt('You are a careful translator.')->asText();
+                session()->flash('status', 'The invoice was read.');
+            }
+        }
+        PHP);
+
+    expect($texts)->toBe(['The invoice was read.']);
+});
+
+test('sample and fake data are not sent', function () {
+    $code = "<?php\nclass SampleEmails\n{\n    public function quote()\n    {\n        return ['note' => 'As we said on the phone, delivery is free.', 'company' => 'Balness Spa Lda'];\n    }\n}\n";
+
+    expect(phpTexts('app/Support/SampleEmails.php', $code))->toBe([])
+        ->and(phpTexts('app/Support/Emails.php', $code))->toContain('As we said on the phone, delivery is free.');
+});

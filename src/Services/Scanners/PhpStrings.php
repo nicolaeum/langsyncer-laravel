@@ -60,10 +60,21 @@ class PhpStrings
         $property = null;
         $inConst = false;
         $inCase = false;
+        // The variable or property the statement assigns to ($prompt = ...,
+        // $this->system .= ...) and how deep in brackets it was.
+        $assign = null;
         $count = count($tokens);
 
         for ($i = 0; $i < $count; $i++) {
             [$id, $text, $line, $position] = $tokens[$i];
+
+            if ($assign !== null && count($stack) < $assign[1]) {
+                $assign = null;
+            }
+
+            if (($id === T_VARIABLE || $id === T_STRING) && (self::nextText($tokens, $i) === '=' || in_array(self::nextId($tokens, $i), [T_CONCAT_EQUAL, T_COALESCE_EQUAL], true))) {
+                $assign = [ltrim($text, '$'), count($stack)];
+            }
 
             switch (true) {
                 case $id === T_ATTRIBUTE:
@@ -107,6 +118,7 @@ class PhpStrings
                     break;
 
                 case $text === ';':
+                    $assign = null;
                     $inConst = false;
                     $inCase = false;
                     $property = null;
@@ -207,7 +219,7 @@ class PhpStrings
                         $raw .= '"';
                     }
 
-                    $strings[] = self::describe($tokens, $i, $end, $raw, $stack, $inConst, $property, $classExtends) + ['enum_case' => $inCase];
+                    $strings[] = self::describe($tokens, $i, $end, $raw, $stack, $inConst, $property, $classExtends) + ['enum_case' => $inCase, 'assigned_to' => $assign[0] ?? null];
 
                     if ($stack !== []) {
                         $stack[count($stack) - 1]['last_string'] = substr($raw, 1, -1);

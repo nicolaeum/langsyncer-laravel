@@ -72,6 +72,8 @@ class PhpScanner implements FileScanner
         'log', 'logger', 'db', 'cache', 'storage', 'schema', 'http', 'redis', 'queue', 'debugbar', 'route', 'artisan',
         'str', 'arr', 'carbon', 'carbonimmutable', 'config', 'url', 'vite', 'blade', 'gate', 'event', 'bus',
         'process', 'file', 'hash', 'crypt', 'cookie', 'request', 'response', 'schedule', 'number', 'context',
+        // AI clients: what they take is a prompt, not text for the user
+        'prism', 'openai', 'anthropic', 'gemini', 'ollama', 'ai',
     ];
 
     /**
@@ -120,6 +122,7 @@ class PhpScanner implements FileScanner
         'authorize', 'can', 'canany', 'cannot', 'cant', 'allows', 'denies', 'any', 'none', 'check', 'inspect', 'hasrole', 'hasanyrole', 'hasallroles',
         'assignrole', 'removerole', 'givepermissionto', 'haspermissionto', 'authorizeroles',
         // Storage, queues and infrastructure
+        'withprompt', 'withsystemprompt', 'usingsystemprompt', 'withmessages', 'prompt', 'systemprompt',
         'disk', 'queue', 'onqueue', 'connection', 'onconnection', 'driver', 'channel', 'store', 'storeas',
         'storepublicly', 'path', 'url', 'temporaryurl', 'delete', 'deletedirectory', 'makedirectory', 'exists',
         'files', 'allfiles', 'directories', 'mimetype', 'mimetypes', 'acceptedfiletypes', 'directory', 'visibility',
@@ -176,6 +179,11 @@ class PhpScanner implements FileScanner
         'info', 'notice', 'button', 'cta', 'question', 'answer', 'excerpt', 'alt', 'confirm', 'empty', 'tagline',
         'subtitle', 'intro', 'lead', 'note', 'status_text', 'action_text', 'actiontext', 'greeting', 'line',
     ];
+
+    /**
+     * Variables and properties that hold a prompt for an AI model.
+     */
+    private const PROMPT_NAME = '/prompt|instruction|system_?message|\bsystem\b/i';
 
     /**
      * ISO 639-1 codes of the languages apps are most often translated to.
@@ -239,12 +247,28 @@ class PhpScanner implements FileScanner
 
         $strings = PhpStrings::find($content);
         $localised = $this->localisedContainers($strings);
+        $prompts = $this->promptContainers($strings);
+        $sample = $this->isSampleData($filePath);
 
         foreach ($strings as $string) {
             // ['en' => 'Order No.', 'pt' => 'Nº Pedido', default => ...]: the
             // app translates these itself.
             if ($string['container'] !== null && isset($localised[$string['container']]) && ! $string['is_key']) {
                 $skipped[] = ['text' => $string['text'], 'reason' => 'already_localised', 'line' => $string['line']];
+
+                continue;
+            }
+
+            // What an AI model reads: chat messages, content blocks, prompts.
+            if (($string['container'] !== null && isset($prompts[$string['container']])) || preg_match(self::PROMPT_NAME, (string) ($string['assigned_to'] ?? '').' '.($string['property'] ?? ''))) {
+                $skipped[] = ['text' => $string['text'], 'reason' => 'ai_prompt', 'line' => $string['line']];
+
+                continue;
+            }
+
+            // Sample and fake data: fixtures, demos, generated test content.
+            if ($sample) {
+                $skipped[] = ['text' => $string['text'], 'reason' => 'sample_data', 'line' => $string['line']];
 
                 continue;
             }
@@ -313,6 +337,39 @@ class PhpScanner implements FileScanner
         }
 
         return array_map(fn (): bool => true, array_filter($keys, fn (array $locales): bool => count($locales) >= 2));
+    }
+
+    /**
+     * Arrays that are messages or content blocks for an AI model:
+     * ['role' => 'user', 'content' => ...], ['type' => 'text', 'text' => ...].
+     *
+     * @return array<int, true>
+     */
+    private function promptContainers(array $strings): array
+    {
+        $containers = [];
+        $previous = null;
+
+        foreach ($strings as $string) {
+            if ($previous !== null && $previous['is_key'] && $string['container'] === $previous['container'] && $string['container'] !== null
+                && (($previous['text'] === 'role' && in_array($string['text'], ['system', 'user', 'assistant', 'developer'], true))
+                    || ($previous['text'] === 'type' && in_array($string['text'], ['text', 'input_text'], true)))) {
+                $containers[$string['container']] = true;
+            }
+
+            $previous = $string;
+        }
+
+        return $containers;
+    }
+
+    /**
+     * Files of sample or fake data: SampleEmails, FakeInvoiceModelClient,
+     * Fixtures, Testing.
+     */
+    private function isSampleData(string $filePath): bool
+    {
+        return preg_match('#/(Samples?|Fakes?|Fixtures?|Testing|Factories|Seeders?)/|/(Sample|Fake|Dummy)[A-Z][^/]*\.php$#', $filePath) === 1;
     }
 
     /**
