@@ -524,3 +524,15 @@ test('the api docs scribe generates are not scanned', function () {
         rmdir($directory);
     }
 });
+
+test('blade: text around echoes is sent whole, echoes included', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/tools/convert.blade.php', <<<'BLADE'
+        <h1>Convert {{ $from }} to {{ $to }}</h1>
+        <p>{{ $count }} new images</p>
+        <p>{{ __('Total') }}: {{ $count }} items</p>
+        BLADE);
+
+    expect(textsFound($result))
+        ->toContain('Convert {{ $from }} to {{ $to }}', '{{ $count }} new images')
+        ->not->toContain("{{ __('Total') }}: {{ \$count }} items");
+});

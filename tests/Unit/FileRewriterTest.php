@@ -197,3 +197,10 @@ test('a relative path is resolved against the app', function () {
         File::delete(base_path($relative));
     }
 });
+
+test('text around echoes is replaced whole, with the echoes as placeholders', function () {
+    [, $content] = rewrite($this->directory, 'convert.blade.php', "<h1>\n    Convert {{ \$from }} to {{ \$to }}\n</h1>", 'Convert {{ $from }} to {{ $to }}', 'tools.convert', 'Convert :from to :to', ['from', 'to']);
+
+    expect($content)->toBe("<h1>\n    {{ __('tools.convert', ['from' => \$from, 'to' => \$to]) }}\n</h1>")
+        ->and(compilesToValidPhp($content))->toBeTrue();
+});

@@ -483,6 +483,15 @@ class BladeScanner implements FileScanner
         // Find position in original line
         $offset = strpos($line, $textOnly) ?: 0;
 
+        // Text around echoes ("Convert {{ $from }} to {{ $to }}") is sent
+        // whole, echoes included: LangSyncer turns them into placeholders
+        // and the apply step passes the same values back.
+        $withEchoes = $this->textWithEchoes($textLine, $line);
+
+        if ($withEchoes !== null) {
+            [$textOnly, $offset] = $withEchoes;
+        }
+
         $candidates[] = new ScanCandidate(
             file: $filePath,
             line: $lineNumber + 1,
@@ -496,6 +505,54 @@ class BladeScanner implements FileScanner
                 'surrounding_tag' => $this->getSurroundingTag($line),
             ]
         );
+    }
+
+    /**
+     * The text of a line with the echoes in it kept, when the text runs
+     * around echoes and nothing else (no tags, no directives, no
+     * translated echoes), with its offset; null otherwise.
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    private function textWithEchoes(string $textLine, string $line): ?array
+    {
+        if (! preg_match('/\S(?:.*\S)?/', $textLine, $match, PREG_OFFSET_CAPTURE)) {
+            return null;
+        }
+
+        [$text, $start] = $match[0];
+        $end = $start + strlen($text);
+
+        // Echoes right before or after the text belong to it:
+        // "{{ $count }} new images".
+        while (preg_match('/\{\{(?:(?!\}\}).)*\}\}[ \t]*$/', substr($line, 0, $start), $before)) {
+            $start -= strlen($before[0]);
+        }
+
+        while (preg_match('/^[ \t]*\{\{.*?\}\}/', substr($line, $end), $after)) {
+            $end += strlen($after[0]);
+        }
+
+        $segment = substr($line, $start, $end - $start);
+
+        if ($segment === $text || ! str_contains($segment, '{{')) {
+            return null;
+        }
+
+        $echoes = preg_match_all('/\{\{.*?\}\}/', $segment, $found) ? $found[0] : [];
+        $rest = preg_replace('/\{\{.*?\}\}/', '', $segment);
+
+        foreach ($echoes as $echo) {
+            if (preg_match('/\b(__|trans|trans_choice|@lang)\s*\(|\{\{--/', $echo)) {
+                return null;
+            }
+        }
+
+        if (preg_match('/<|\{!!|\{\{|(?<![\w@])@\w/', $rest)) {
+            return null;
+        }
+
+        return [html_entity_decode($segment, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $start];
     }
 
     /**
