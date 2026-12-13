@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- PHP files (and the class of single-file components) are read with the PHP
+  tokenizer, so each string is judged by the call, argument or array key it
+  belongs to:
+  - text slots are sent, one-word labels included: `->label()`,
+    `->title()`, `->helperText()`, mail and notification lines, flash
+    messages, toasts, `addError()`, `abort()`, `'title' => '...'`,
+    `text: '...'`, Livewire's `#[Title]` and validation messages;
+  - Artisan commands, log and debug calls, internal exceptions, enum case
+    values, casts, keys and the arguments of calls that take names (config,
+    routes, queries, views, events, date formats) are left out; in services
+    and jobs only text slots are sent.
+- Text around echoes is sent whole (`Convert {{ $from }} to {{ $to }}`),
+  so LangSyncer can turn the echoes into placeholders.
+- Candidates are sent with paths relative to the app instead of absolute.
+
+### Fixed
+
+- `translator:apply` rewrites each text for where it sits and never writes
+  invalid code: `{{ __() }}` for text and attribute values, `__()` in PHP,
+  `{{ Js::from(__()) }}` in Alpine and event handlers, with placeholders
+  filled from the original text. What it cannot rewrite safely (PHP
+  attributes such as `#[Title]`, constants, defaults) is left as it is and
+  reported, and only the reviews that were rewritten are marked as applied.
+- Code samples (`<pre>`, `<code>`, `<kbd>`, `<samp>`), `@push`/`@section`
+  blocks of styles or scripts, event handler attributes, quotes in prose,
+  Scribe's generated API docs and the app's own name are no longer sent as
+  text.
+
 ## 2.1.0
 
 ### Added
