@@ -31,11 +31,23 @@ php artisan vendor:publish --tag=translator-client-config
 
 Delivering translations needs a LangSyncer plan with **CDN distribution**.
 
-1. In LangSyncer, click **Manage** on your project and open the **API Key & CDN** tab. Copy the API key and the `CLI_TRANSLATOR_CDN_URL=...` line into your `.env`:
+1. In LangSyncer, click **Manage** on your project and open the **API Key & CDN** tab. Add these three variables to your `.env`, all together:
 
    ```env
+   CLI_TRANSLATOR_API_URL=https://api.langsyncer.com
    CLI_TRANSLATOR_API_KEY=lh_proj_...
-   CLI_TRANSLATOR_CDN_URL=...
+   CLI_TRANSLATOR_CDN_URL=https://cdn.langsyncer.com
+   ```
+
+   - `CLI_TRANSLATOR_API_URL`: the LangSyncer server the API key belongs to. `translator:scan` and `translator:apply` talk to it. **If it is not set, the package uses production (`https://api.langsyncer.com`)**, so set it explicitly, above all when the key comes from a staging or local LangSyncer.
+   - `CLI_TRANSLATOR_API_KEY`: the project's API key, from the **API Key & CDN** tab. It only works on the server it was created on.
+   - `CLI_TRANSLATOR_CDN_URL`: where `translator:sync` and live mode download the published translations. Copy the `CLI_TRANSLATOR_CDN_URL=...` line from the same tab; if it is not set, the production CDN (`https://cdn.langsyncer.com`) is used.
+
+   The commands print the URL they connect to, and warn when `CLI_TRANSLATOR_API_URL` or `CLI_TRANSLATOR_CDN_URL` is not set and the production default is in use. `php artisan translator:status` shows both.
+
+   Optionally, choose how translations are loaded (see [Client Modes](#client-modes)):
+
+   ```env
    CLI_TRANSLATOR_CLIENT_MODE=static   # or live
    ```
 
@@ -60,7 +72,9 @@ Use Laravel's translation helpers as usual:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
+| `CLI_TRANSLATOR_API_URL` | The LangSyncer API the key belongs to (scan, apply) | `https://api.langsyncer.com` (production) |
 | `CLI_TRANSLATOR_API_KEY` | Your project API key from LangSyncer | required |
+| `CLI_TRANSLATOR_CDN_URL` | Where published translations are downloaded from | `https://cdn.langsyncer.com` (production) |
 | `CLI_TRANSLATOR_CLIENT_MODE` | `static`, `live`, or `auto` | `static` |
 | `CLI_TRANSLATOR_SYNC_STRATEGY` | `overwrite` or `merge` | `overwrite` |
 | `CLI_TRANSLATOR_CLIENT_CACHE_TTL` | Cache TTL in seconds (live mode) | `3600` |
@@ -144,6 +158,9 @@ php artisan translator:status
 
 Output:
 ```
+LangSyncer API: https://api.langsyncer.com
+LangSyncer CDN: https://cdn.langsyncer.com
+
 Project Name
    API Key: 019bd1c2-... (configured)
    Path: /var/www/app/resources/lang

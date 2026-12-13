@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `translator:scan`, `translator:apply` and `translator:sync` print the API or
+  CDN URL they connect to, and `translator:status` shows both. They warn when
+  `CLI_TRANSLATOR_API_URL` or `CLI_TRANSLATOR_CDN_URL` is not set and the
+  production default is in use.
+- The README quick start lists `CLI_TRANSLATOR_API_URL`,
+  `CLI_TRANSLATOR_API_KEY` and `CLI_TRANSLATOR_CDN_URL` together, and says the
+  API URL defaults to production.
+
+### Fixed
+
+- An API key the server does not know (401, or 404 "Project not found") now
+  says the key is not valid for the URL the client connected to, instead of
+  "Resource not found. Check that the project ID is correct". Error messages
+  name `CLI_TRANSLATOR_API_KEY` instead of `TRANSLATOR_API_KEY`.
+
 ## 2.0.0
 
 First release as `langsyncer/laravel`. It replaces

@@ -2,12 +2,15 @@
 
 namespace Headwires\TranslatorClient\Commands;
 
+use Headwires\TranslatorClient\Commands\Concerns\ShowsLangSyncerServer;
 use Headwires\TranslatorClient\Services\FileRewriter;
 use Headwires\TranslatorClient\Services\ScannerApiClient;
 use Illuminate\Console\Command;
 
 class ApplyCommand extends Command
 {
+    use ShowsLangSyncerServer;
+
     protected $signature = 'translator:apply
                             {--project= : Project ID or API key}
                             {--dry-run : Preview changes without applying}
@@ -35,6 +38,8 @@ class ApplyCommand extends Command
             config('translator-internal.api_url'),
             $apiKey
         );
+
+        $this->showApiServer();
 
         // Fetch pending changes
         $data = null;

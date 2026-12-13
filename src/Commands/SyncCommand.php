@@ -2,11 +2,14 @@
 
 namespace Headwires\TranslatorClient\Commands;
 
+use Headwires\TranslatorClient\Commands\Concerns\ShowsLangSyncerServer;
 use Headwires\TranslatorClient\Services\SyncService;
 use Illuminate\Console\Command;
 
 class SyncCommand extends Command
 {
+    use ShowsLangSyncerServer;
+
     protected $signature = 'translator:sync
                             {--project= : Sync specific project only (by api_key)}
                             {--force : Force sync even if checksums match}';
@@ -38,6 +41,8 @@ class SyncCommand extends Command
                 return self::FAILURE;
             }
         }
+
+        $this->showCdnServer();
 
         $hasErrors = false;
         $force = $this->option('force');

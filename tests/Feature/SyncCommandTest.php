@@ -64,3 +64,12 @@ it('fails when no project is configured', function () {
 
     $this->artisan('translator:sync')->assertExitCode(1);
 });
+
+it('says which CDN it downloads from, and warns when it is the production default', function () {
+    config(['translator-internal.cdn_url_configured' => false]);
+
+    $this->artisan('translator:sync')
+        ->expectsOutputToContain('Connecting to https://cdn.test')
+        ->expectsOutputToContain('CLI_TRANSLATOR_CDN_URL is not set in .env')
+        ->assertExitCode(0);
+});

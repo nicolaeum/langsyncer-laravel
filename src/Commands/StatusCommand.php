@@ -2,6 +2,7 @@
 
 namespace Headwires\TranslatorClient\Commands;
 
+use Headwires\TranslatorClient\Commands\Concerns\ShowsLangSyncerServer;
 use Headwires\TranslatorClient\Support\ApiKeyParser;
 use Headwires\TranslatorClient\TranslatorClientService;
 use Illuminate\Console\Command;
@@ -9,6 +10,8 @@ use Illuminate\Support\Carbon;
 
 class StatusCommand extends Command
 {
+    use ShowsLangSyncerServer;
+
     protected $signature = 'translator:status
                             {--project= : Show status for specific project only (by name or api_key)}';
 
@@ -17,6 +20,9 @@ class StatusCommand extends Command
     public function handle(TranslatorClientService $service): int
     {
         $this->components->info('Translation Sync Status');
+
+        $this->showApiServer('LangSyncer API:');
+        $this->showCdnServer('LangSyncer CDN:');
         $this->newLine();
 
         $projects = config('translator-client.projects', []);

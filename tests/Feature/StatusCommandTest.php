@@ -40,3 +40,31 @@ it('says when the API key is missing', function () {
         ->expectsOutputToContain('API key not configured')
         ->assertExitCode(0);
 });
+
+it('shows the API and CDN URLs it is configured with', function () {
+    config([
+        'translator-internal.api_url' => 'https://staging-api.test',
+        'translator-internal.api_url_configured' => true,
+        'translator-internal.cdn_url' => 'https://staging-cdn.test',
+        'translator-internal.cdn_url_configured' => true,
+    ]);
+
+    $this->artisan('translator:status')
+        ->expectsOutputToContain('LangSyncer API: https://staging-api.test')
+        ->expectsOutputToContain('LangSyncer CDN: https://staging-cdn.test')
+        ->doesntExpectOutputToContain('production default')
+        ->assertExitCode(0);
+});
+
+it('warns when the API URL falls back to production', function () {
+    config([
+        'translator-internal.api_url' => 'https://api.langsyncer.com',
+        'translator-internal.api_url_configured' => false,
+        'translator-internal.cdn_url_configured' => true,
+    ]);
+
+    $this->artisan('translator:status')
+        ->expectsOutputToContain('CLI_TRANSLATOR_API_URL is not set in .env, so the production default (https://api.langsyncer.com) is used')
+        ->doesntExpectOutputToContain('CLI_TRANSLATOR_CDN_URL is not set')
+        ->assertExitCode(0);
+});
