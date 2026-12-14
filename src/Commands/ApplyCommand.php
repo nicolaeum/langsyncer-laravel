@@ -113,6 +113,10 @@ class ApplyCommand extends Command
             }
         }
 
+        foreach ($results['skipped'] as $skipped) {
+            $this->line("  <fg=yellow>!</> {$skipped['file']}:{$skipped['line']} ({$skipped['key']}) left as it is: {$skipped['reason']}");
+        }
+
         if (! $results['success']) {
             $this->components->error('Some files failed to update');
 
@@ -130,8 +134,10 @@ class ApplyCommand extends Command
 
         // Notify API and trigger CDN regeneration
         $this->newLine();
-        $this->components->task('Syncing with LangSyncer & regenerating CDN', function () use ($data) {
-            $reviewIds = array_column($data['changes'], 'id');
+        $this->components->task('Syncing with LangSyncer & regenerating CDN', function () use ($results) {
+            // Only the reviews whose text was replaced somewhere: the rest
+            // stay pending, to be fixed by hand or edited and applied again.
+            $reviewIds = array_map(strval(...), array_keys($results['applied']));
             $this->apiClient->markApplied($reviewIds);
 
             return true;

@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
-    $this->service = new TranslatorClientService();
+    $this->service = new TranslatorClientService;
     $this->metadataPath = sys_get_temp_dir().'/translator-client-test-'.uniqid();
 
     config([

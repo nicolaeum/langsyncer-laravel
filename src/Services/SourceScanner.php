@@ -30,6 +30,14 @@ class SourceScanner
     private array $excludedFiles = [];
 
     /**
+     * Files another tool writes and rewrites, so a change made to them is
+     * lost on the next run: the API docs Scribe generates.
+     */
+    private const GENERATED_PATHS = [
+        '/resources/views/scribe/',
+    ];
+
+    /**
      * Only scan these file patterns.
      */
     private array $includePatterns = [];
@@ -39,7 +47,6 @@ class SourceScanner
         // Register default scanners (order matters - more specific first)
         $this->registerScanner(new VoltScanner);
         $this->registerScanner(new BladeScanner);
-        $this->registerScanner(new PhpScanner);
         $this->registerScanner(new PhpScanner);
     }
 
@@ -156,7 +163,7 @@ class SourceScanner
                 foreach ($result->filesByType as $type => $count) {
                     $filesByType[$type] = ($filesByType[$type] ?? 0) + $count;
                 }
-            } elseif (is_file($path)) {
+            } elseif (is_file($path) && ! $this->shouldExcludeFile($path)) {
                 $scanner = $this->getScannerForFile($path);
                 if ($scanner) {
                     $totalFiles++;
@@ -212,6 +219,18 @@ class SourceScanner
      */
     private function shouldExcludeFile(string $filePath): bool
     {
+        foreach (self::GENERATED_PATHS as $path) {
+            if (str_contains($filePath, $path)) {
+                return true;
+            }
+        }
+
+        // A logo component (app-logo, application-logo) holds the brand,
+        // the same in every language: "<span>romus</span>" after a styled P.
+        if (preg_match('/(^|[-_.⚡])logo([-_.]|$)/i', basename($filePath, '.blade.php')) && str_ends_with($filePath, '.blade.php')) {
+            return true;
+        }
+
         // Check excluded directories
         foreach ($this->excludedDirectories as $dir) {
             if (str_contains($filePath, '/'.$dir.'/')) {

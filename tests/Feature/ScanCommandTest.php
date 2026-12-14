@@ -144,3 +144,72 @@ test('an API key the server does not know fails naming the URL it connected to',
         ->doesntExpectOutputToContain('Resource not found')
         ->assertExitCode(1);
 });
+
+test('candidates go to the server with their path relative to the app', function () {
+    // The testbench app lives under vendor/, which the scanner skips, so
+    // the app is pointed at a folder of its own.
+    $base = sys_get_temp_dir().'/translator-client-app-'.uniqid();
+    File::makeDirectory($base.'/resources/views', 0755, true);
+    File::put($base.'/resources/views/welcome.blade.php', '<h1>Welcome to the app</h1>');
+    $original = $this->app->basePath();
+    $this->app->setBasePath($base);
+    config()->set('translator-client.projects.0.scan_paths', ['resources/views']);
+
+    Http::fake(['*/api/scanner/process-raw' => fn (Request $request) => Http::response(serverAnswer($request, access: false))]);
+
+    try {
+        $this->artisan('translator:scan')->assertExitCode(0);
+    } finally {
+        $this->app->setBasePath($original);
+        File::deleteDirectory($base);
+    }
+
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'process-raw')
+        && collect($request['candidates'])->pluck('file')->all() === ['resources/views/welcome.blade.php']);
+});
+
+test('the app name is not sent: it is a brand', function () {
+    config()->set('app.name', 'Oceanic Saunas');
+    File::put($this->views.'/footer.blade.php', <<<'BLADE'
+        <img src="/logo.png" alt="Oceanic Saunas">
+        <p>&copy; {{ date('Y') }} Oceanic Saunas.</p>
+        <p>Oceanic Saunas ships to all of Europe</p>
+        BLADE);
+
+    Http::fake(['*/api/scanner/process-raw' => fn (Request $request) => Http::response(serverAnswer($request, access: false))]);
+
+    $this->artisan('translator:scan')->assertExitCode(0);
+
+    Http::assertSent(function (Request $request): bool {
+        $texts = collect($request['candidates'])->pluck('text');
+
+        return str_contains($request->url(), 'process-raw')
+            && $texts->contains('Oceanic Saunas ships to all of Europe')
+            && ! $texts->contains('Oceanic Saunas')
+            && ! $texts->contains(fn (string $text): bool => str_contains($text, '©'));
+    });
+});
+
+test('the name in composer.json is a brand too, a skeleton name is not', function () {
+    $base = sys_get_temp_dir().'/translator-client-brand-'.uniqid();
+    File::makeDirectory($base.'/resources/views/components', 0755, true);
+    File::put($base.'/composer.json', '{"name": "acme/oceanic-saunas"}');
+    File::put($base.'/resources/views/footer.blade.php', "<p>Oceanic <span class=\"text-gold\">Saunas</span></p>\n<p>Laravel Starter Kit</p>");
+    File::put($base.'/resources/views/components/app-logo.blade.php', '<span aria-hidden="true">romus</span>');
+    $original = $this->app->basePath();
+    $this->app->setBasePath($base);
+    config()->set('app.name', 'Laravel');
+    config()->set('translator-client.projects.0.scan_paths', ['resources/views']);
+
+    Http::fake(['*/api/scanner/process-raw' => fn (Request $request) => Http::response(serverAnswer($request, access: false))]);
+
+    try {
+        $this->artisan('translator:scan')->assertExitCode(0);
+    } finally {
+        $this->app->setBasePath($original);
+        File::deleteDirectory($base);
+    }
+
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'process-raw')
+        && collect($request['candidates'])->pluck('text')->all() === ['Laravel Starter Kit']);
+});

@@ -2,15 +2,16 @@
 
 namespace Headwires\TranslatorClient\Services;
 
+use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
 
 class StaticTranslatorService implements TranslatorServiceInterface
 {
     private string $cachePrefix;
+
     private string $langPath;
 
     public function __construct(
@@ -41,6 +42,7 @@ class StaticTranslatorService implements TranslatorServiceInterface
 
         // Fallback to cache
         $cacheKey = $this->getCacheKey($locale, $group);
+
         return $this->cache->remember($cacheKey, 3600, function () use ($locale, $group) {
             return $this->fetchFromCdn($locale, $group);
         });
@@ -75,8 +77,9 @@ class StaticTranslatorService implements TranslatorServiceInterface
         $projects = config('translator-client.projects', []);
         $defaultProject = $projects[0] ?? null;
 
-        if (!$defaultProject) {
+        if (! $defaultProject) {
             Log::warning('No projects configured for sync');
+
             return;
         }
 
@@ -168,6 +171,7 @@ class StaticTranslatorService implements TranslatorServiceInterface
 
             if ($response->successful()) {
                 $data = $response->json();
+
                 return $data[$group] ?? [];
             }
 
@@ -178,6 +182,7 @@ class StaticTranslatorService implements TranslatorServiceInterface
                 'group' => $group,
                 'error' => $e->getMessage(),
             ]);
+
             return [];
         }
     }
@@ -201,6 +206,7 @@ class StaticTranslatorService implements TranslatorServiceInterface
                 'group' => $group,
                 'error' => $e->getMessage(),
             ]);
+
             return [];
         }
     }
@@ -213,9 +219,11 @@ class StaticTranslatorService implements TranslatorServiceInterface
             function () {
                 try {
                     $response = Http::timeout(10)->get("{$this->cdnUrl}/manifest.json");
+
                     return $response->successful() ? $response->json() : [];
                 } catch (\Exception $e) {
                     Log::error('Failed to fetch manifest', ['error' => $e->getMessage()]);
+
                     return [];
                 }
             }

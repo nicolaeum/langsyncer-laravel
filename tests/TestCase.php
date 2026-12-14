@@ -2,8 +2,8 @@
 
 namespace Headwires\TranslatorClient\Tests;
 
-use Orchestra\Testbench\TestCase as Orchestra;
 use Headwires\TranslatorClient\TranslatorClientServiceProvider;
+use Orchestra\Testbench\TestCase as Orchestra;
 
 class TestCase extends Orchestra
 {
@@ -19,6 +19,6 @@ class TestCase extends Orchestra
         // Setup default configuration
         config()->set('translator-client.api_key', 'test-api-key');
         config()->set('translator-client.cdn_url', 'https://cdn.test.com');
-        config()->set('translator-client.metadata_path', sys_get_temp_dir() . '/translator-client');
+        config()->set('translator-client.metadata_path', sys_get_temp_dir().'/translator-client');
     }
 }

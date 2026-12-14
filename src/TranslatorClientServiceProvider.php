@@ -9,13 +9,13 @@ use Headwires\TranslatorClient\Commands\ScanCommand;
 use Headwires\TranslatorClient\Commands\StatusCommand;
 use Headwires\TranslatorClient\Commands\SyncCommand;
 use Headwires\TranslatorClient\Contracts\TranslatorServiceInterface;
+use Headwires\TranslatorClient\Http\Controllers\WebhookController;
 use Headwires\TranslatorClient\Services\LiveTranslatorService;
 use Headwires\TranslatorClient\Services\StaticTranslatorService;
 use Headwires\TranslatorClient\Services\SyncService;
 use Headwires\TranslatorClient\Support\ModeDetector;
 use Headwires\TranslatorClient\Translation\CdnTranslationLoader;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Translation\FileLoader;
 
 class TranslatorClientServiceProvider extends ServiceProvider
 {
@@ -121,7 +121,7 @@ class TranslatorClientServiceProvider extends ServiceProvider
 
         $this->app['router']->post(
             $route,
-            [\Headwires\TranslatorClient\Http\Controllers\WebhookController::class, 'handle']
+            [WebhookController::class, 'handle']
         )->name('translator-client.webhook');
     }
 

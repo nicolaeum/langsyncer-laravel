@@ -28,16 +28,18 @@ class SyncCommand extends Command
 
         if (empty($projects)) {
             $this->error('No projects configured. Add projects to config/translator-client.php');
+
             return self::FAILURE;
         }
 
         $projectFilter = $this->option('project');
 
         if ($projectFilter) {
-            $projects = array_filter($projects, fn($p) => $p['api_key'] === $projectFilter);
+            $projects = array_filter($projects, fn ($p) => $p['api_key'] === $projectFilter);
 
             if (empty($projects)) {
                 $this->error("Project with api_key '{$projectFilter}' not found in config.");
+
                 return self::FAILURE;
             }
         }
@@ -58,10 +60,12 @@ class SyncCommand extends Command
 
         if ($hasErrors) {
             $this->warn('Sync completed with errors.');
+
             return self::FAILURE;
         }
 
         $this->info('Sync completed successfully!');
+
         return self::SUCCESS;
     }
 
@@ -69,7 +73,7 @@ class SyncCommand extends Command
     {
         $apiKey = $project['api_key'];
         $path = $project['path'];
-        $shortKey = substr($apiKey, 0, 12) . '...';
+        $shortKey = substr($apiKey, 0, 12).'...';
 
         $this->info("Syncing project: {$shortKey}");
         $this->line("  Path: {$path}");
@@ -79,11 +83,12 @@ class SyncCommand extends Command
         $locales = $manifest['locales'] ?? [];
 
         if (empty($locales)) {
-            $this->warn("  No locales found in manifest. Skipping.");
+            $this->warn('  No locales found in manifest. Skipping.');
+
             return;
         }
 
-        $this->line("  Locales: " . implode(', ', $locales));
+        $this->line('  Locales: '.implode(', ', $locales));
 
         // Sync each locale
         foreach ($locales as $locale) {

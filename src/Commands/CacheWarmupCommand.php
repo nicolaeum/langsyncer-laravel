@@ -2,9 +2,9 @@
 
 namespace Headwires\TranslatorClient\Commands;
 
-use Illuminate\Console\Command;
-use Headwires\TranslatorClient\TranslatorClientService;
 use Headwires\TranslatorClient\Support\ModeDetector;
+use Headwires\TranslatorClient\TranslatorClientService;
+use Illuminate\Console\Command;
 
 class CacheWarmupCommand extends Command
 {
@@ -17,14 +17,15 @@ class CacheWarmupCommand extends Command
 
     public function handle(TranslatorClientService $translator): int
     {
-        if (ModeDetector::shouldUseStaticMode() && !$this->option('force')) {
+        if (ModeDetector::shouldUseStaticMode() && ! $this->option('force')) {
             $this->warn('Static mode detected. Use --force to warmup anyway.');
             $this->info('Tip: Live mode uses cache automatically. Static mode uses files.');
+
             return self::FAILURE;
         }
 
         $this->info('Starting translation cache warmup...');
-        $this->info('Mode: ' . $translator->getMode());
+        $this->info('Mode: '.$translator->getMode());
         $this->newLine();
 
         $locales = $this->option('locales') ?: config('translator-client.locales', ['en', 'es']);
@@ -41,7 +42,7 @@ class CacheWarmupCommand extends Command
                     // Warmup all groups
                     $translations = $translator->loadAll($locale);
                     $totalCached += count($translations);
-                    $this->info("  ✓ Cached " . count($translations) . " groups");
+                    $this->info('  ✓ Cached '.count($translations).' groups');
                 } else {
                     // Warmup specific groups
                     foreach ($groups as $group) {
@@ -52,6 +53,7 @@ class CacheWarmupCommand extends Command
                 }
             } catch (\Exception $e) {
                 $this->error("  ✗ Failed: {$e->getMessage()}");
+
                 return self::FAILURE;
             }
         }

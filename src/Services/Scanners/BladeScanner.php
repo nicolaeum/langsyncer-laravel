@@ -63,6 +63,12 @@ class BladeScanner implements FileScanner
     ];
 
     /**
+     * An HTML event handler attribute (onclick, onmouseover...), whose value
+     * is JavaScript.
+     */
+    private const EVENT_HANDLER = 'on(?:click|dblclick|change|submit|input|key(?:up|down|press)|focus(?:in|out)?|blur|mouse\w+|pointer\w+|touch\w+|drag\w*|drop|load|error|wheel|scroll|resize|contextmenu|paste|copy|cut|reset|select|animation\w+|transition\w+|toggle|invalid|play|pause|ended|beforeunload)';
+
+    /**
      * A Blade directive: an @ that does not follow a word character (as in
      * an email address) or another @ (an escaped @@), and whose name is not
      * followed by a dot (as in @example.com).
@@ -101,8 +107,8 @@ class BladeScanner implements FileScanner
         $template = $this->maskCode($content);
         $templateLines = explode("\n", $template);
         $phpRanges = $this->phpRanges($template);
+        $attributeRanges = $this->attributeRanges($content);
         $lineStart = 0;
-        $textLines = explode("\n", $this->maskTags($template));
 
         foreach ($lines as $lineNumber => $line) {
             $templateLine = $templateLines[$lineNumber];
@@ -115,14 +121,16 @@ class BladeScanner implements FileScanner
 
             // Scan PHP string literals in Blade
             $inPhp = fn (int $offset): bool => $this->inRanges($offsetOfLine + $offset, $phpRanges);
-            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $inPhp, $candidates, $skipped);
+            $inAttribute = fn (int $offset): bool => $this->inRanges($offsetOfLine + $offset, $attributeRanges);
+            $this->scanPhpStrings($filePath, $templateLine, $lineNumber, $content, $inPhp, $inAttribute, $candidates, $skipped);
 
             // Scan translatable HTML attributes
             $this->scanHtmlAttributes($filePath, $templateLine, $line, $lineNumber, $candidates, $skipped);
 
-            // Scan plain HTML text content
-            $this->scanHtmlText($filePath, $textLines[$lineNumber], $line, $lineNumber, $candidates, $skipped);
         }
+
+        // Visible text, as whole sentences across lines and inline markup
+        $this->scanTextRuns($filePath, $content, $template, $lines, $candidates, $skipped);
 
         return [
             'candidates' => $candidates,
@@ -150,6 +158,19 @@ class BladeScanner implements FileScanner
         return $ranges;
     }
 
+    /**
+     * Where attribute values are, quotes included, even when a value spans
+     * several lines (a bound :items="[...]" array).
+     *
+     * @return array<array{int, int}> start and end offsets
+     */
+    private function attributeRanges(string $content): array
+    {
+        preg_match_all('/(?<=\s)[\w\-:.@]+\s*=\s*("[^"]*"|\'[^\']*\')/s', $content, $matches, PREG_OFFSET_CAPTURE);
+
+        return array_map(fn (array $value): array => [$value[1], $value[1] + strlen($value[0])], $matches[1]);
+    }
+
     private function inRanges(int $offset, array $ranges): bool
     {
         foreach ($ranges as [$start, $end]) {
@@ -175,6 +196,11 @@ class BladeScanner implements FileScanner
             '/<!--.*?-->/s',
             '/<\?(?:php\b|=).*?(?:\?>|\z)/s',
             '/<(script|style)\b.*?(?:<\/\1\s*>|\z)/is',
+            // Code samples: a <pre> block shows code, not text (inline <code>
+            // inside a sentence stays part of it)
+            '/<pre\b[^>]*>.*?<\/pre\s*>/is',
+            // Sections and stacks of styles or scripts: @push('scripts') ... @endpush
+            '/(?<![\w@])@(section|push|pushOnce|prepend|prependOnce)\s*\(\s*([\'"])[^\'"]*(?:style|script|css|js)[^\'"]*\2\s*\).*?(?:@(?:end(?:section|push|pushOnce|prepend|prependOnce)|stop|show|overwrite|append)\b|\z)/is',
             '/(?<![\w@])@php\b(?!\s*\().*?(?:@endphp\b|\z)/s',
             '/(?<![\w@])@php\s*(\((?:[^()]++|(?1))*\))/',
             // Class and style lists: @class([...]), ->class([...]), 'class' => '...'
@@ -188,7 +214,7 @@ class BladeScanner implements FileScanner
         }
 
         $content = preg_replace_callback(
-            '/(?<=\s)((?:x-|@|:)[\w\-:.]+)(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
+            '/(?<=\s)((?:x-|@|:)[\w\-:.]+|'.self::EVENT_HANDLER.')(\s*=\s*)(?:"([^"]*)"|\'([^\']*)\')/s',
             fn (array $match): string => $this->maskScriptAttribute($match),
             $content
         ) ?? $content;
@@ -209,7 +235,7 @@ class BladeScanner implements FileScanner
     {
         [$attribute, $name, $equals] = $match;
 
-        if (preg_match('/^(?:x-|@|:)/', $name)) {
+        if (preg_match('/^(?:x-|@|:|'.self::EVENT_HANDLER.'$)/i', $name)) {
             return $attribute;
         }
 
@@ -232,6 +258,11 @@ class BladeScanner implements FileScanner
     private function isNonTextAttribute(string $name): bool
     {
         $name = strtolower($name);
+
+        // wire:confirm="Delete this file?" is the dialog the user reads.
+        if (preg_match('/^wire:confirm(\.|$)/', $name)) {
+            return false;
+        }
 
         foreach (self::NON_TEXT_ATTRIBUTES as $pattern) {
             if ($name === $pattern || (str_ends_with($pattern, '*') && str_starts_with($name, substr($pattern, 0, -1)))) {
@@ -287,7 +318,7 @@ class BladeScanner implements FileScanner
         $text = trim($this->withoutEchoes($text));
 
         return ! CodeLiteral::isCode($text)
-            && (preg_match('/\s/', $text) || preg_match('/^\p{L}+[.!?]$/u', $text));
+            && (preg_match('/\s/', $text) || preg_match('/^[\p{Lu}\p{Lt}\p{Lo}]\p{L}*[.!?]$/u', $text));
     }
 
     /**
@@ -296,27 +327,6 @@ class BladeScanner implements FileScanner
     private function withoutEchoes(string $value): string
     {
         return preg_replace('/\{\{.*?\}\}|\{!!.*?!!\}/s', '', $value);
-    }
-
-    /**
-     * Blank out what is never plain text, even when split over several
-     * lines: echoes, directives with their arguments, and tags. Only the
-     * text between them is left.
-     */
-    private function maskTags(string $template): string
-    {
-        $patterns = [
-            '/\{!!.*?!!\}/s',
-            '/\{\{.*?\}\}/s',
-            '/'.self::DIRECTIVE_CALL.'/s',
-            '/<\/?[A-Za-z][\w:.\-]*(?>"[^"]*"|\'[^\']*\'|[^"\'>]+)*>/s',
-        ];
-
-        foreach ($patterns as $pattern) {
-            $template = preg_replace_callback($pattern, fn (array $match): string => $this->blank($match[0]), $template) ?? $template;
-        }
-
-        return $template;
     }
 
     /**
@@ -336,6 +346,7 @@ class BladeScanner implements FileScanner
         int $lineNumber,
         string $fullContent,
         \Closure $inPhp,
+        \Closure $inAttribute,
         array &$candidates,
         array &$skipped
     ): void {
@@ -352,6 +363,14 @@ class BladeScanner implements FileScanner
 
                 if ($this->isAlreadyTranslated($line, $offset)) {
                     $skipped[] = ['text' => $text, 'reason' => 'already_translated', 'line' => $lineNumber + 1];
+
+                    continue;
+                }
+
+                // Quotes in the text between tags are punctuation: the
+                // sentence around them is found as text.
+                if (! $inPhp($offset) && ! $inAttribute($offset)) {
+                    $skipped[] = ['text' => $text, 'reason' => 'quoted_text', 'line' => $lineNumber + 1];
 
                     continue;
                 }
@@ -428,56 +447,43 @@ class BladeScanner implements FileScanner
     }
 
     /**
-     * Scan plain HTML text content.
+     * Scan the visible text: one candidate per sentence, with the inline
+     * markup and echoes in it kept (see TextRuns).
      */
-    private function scanHtmlText(
-        string $filePath,
-        string $textLine,
-        string $line,
-        int $lineNumber,
-        array &$candidates,
-        array &$skipped
-    ): void {
-        // Remove Blade/PHP constructs
-        $cleaned = $this->removeBladeConstructs($textLine);
+    private function scanTextRuns(string $filePath, string $content, string $template, array $lines, array &$candidates, array &$skipped): void
+    {
+        foreach (TextRuns::find($content, $template) as $run) {
+            $text = $run['text'];
+            $line = substr_count($content, "\n", 0, $run['start']);
+            $lineStart = strrpos(substr($content, 0, $run['start']), "\n");
+            $offset = $lineStart === false ? $run['start'] : $run['start'] - $lineStart - 1;
+            $visible = trim(html_entity_decode(strip_tags(preg_replace('/\{\{.*?\}\}|\{!!.*?!!\}/s', '', $text)), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 
-        // Remove HTML tags to get text content
-        $textOnly = strip_tags($cleaned);
-        $textOnly = html_entity_decode($textOnly, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $textOnly = trim($textOnly);
+            if (strlen($visible) < 3 || is_numeric($visible)) {
+                continue;
+            }
 
-        // Skip if empty or too short
-        if ($textOnly === '' || strlen($textOnly) < 3) {
-            return;
+            $lastLine = substr_count($content, "\n", 0, $run['end']);
+            $sourceLines = array_slice($lines, $line, $lastLine - $line + 1);
+
+            $candidates[] = new ScanCandidate(
+                file: $filePath,
+                line: $line + 1,
+                offset: $offset,
+                text: $text,
+                context: implode("\n", $sourceLines),
+                elementType: $this->detectHtmlElementType($lines[$line]),
+                fileType: 'blade',
+                metadata: array_filter([
+                    'is_plain_text' => true,
+                    'surrounding_tag' => $this->getSurroundingTag($lines[$line]),
+                    // The text keeps inline HTML: it is applied with {!! !!}
+                    // and its echoes escaped with e().
+                    'html' => $run['html'] ?: null,
+                    'end_line' => $lastLine > $line ? $lastLine + 1 : null,
+                ], fn ($value): bool => $value !== null),
+            );
         }
-
-        // Skip if purely numeric
-        if (is_numeric($textOnly)) {
-            return;
-        }
-
-        if ($this->shouldSkip($textOnly, $line, 0)) {
-            $skipped[] = ['text' => $textOnly, 'reason' => 'pattern_match', 'line' => $lineNumber + 1];
-
-            return;
-        }
-
-        // Find position in original line
-        $offset = strpos($line, $textOnly) ?: 0;
-
-        $candidates[] = new ScanCandidate(
-            file: $filePath,
-            line: $lineNumber + 1,
-            offset: $offset,
-            text: $textOnly,
-            context: $line,
-            elementType: $this->detectHtmlElementType($line),
-            fileType: 'blade',
-            metadata: [
-                'is_plain_text' => true,
-                'surrounding_tag' => $this->getSurroundingTag($line),
-            ]
-        );
     }
 
     /**
@@ -637,23 +643,5 @@ class BladeScanner implements FileScanner
         }
 
         return $offset + $localOffset;
-    }
-
-    /**
-     * Remove Blade/PHP constructs from a line.
-     */
-    private function removeBladeConstructs(string $line): string
-    {
-        // Remove raw output
-        $line = preg_replace('/\{!!.*?!!\}/s', '', $line);
-        // Remove escaped output
-        $line = preg_replace('/\{\{.*?\}\}/s', '', $line);
-        // Remove Blade directives
-        $line = preg_replace('/'.self::DIRECTIVE.'(?:[ \t]*(\((?:[^()]++|(?1))*\)))?/', '', $line);
-        // Remove PHP tags
-        $line = preg_replace('/<\?php.*?\?>/s', '', $line);
-        $line = preg_replace('/<\?=.*?\?>/s', '', $line);
-
-        return $line;
     }
 }

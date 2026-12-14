@@ -239,6 +239,42 @@ class ScanCommand extends Command
     }
 
     /**
+     * The app's names, as brandWords() gives them: config('app.name') and
+     * the name in composer.json and package.json, unless it is the name of
+     * the Laravel skeleton the app started from.
+     *
+     * @return array<int, string>
+     */
+    private function brands(): array
+    {
+        $names = [(string) config('app.name')];
+
+        foreach (['composer.json', 'package.json'] as $manifest) {
+            $name = json_decode((string) @file_get_contents(base_path($manifest)), true)['name'] ?? null;
+
+            if (is_string($name) && ! str_starts_with($name, 'laravel/')) {
+                // acme/oceanic-saunas is "oceanic saunas".
+                $names[] = str_replace(['-', '_'], ' ', substr($name, (int) strrpos('/'.$name, '/')));
+            }
+        }
+
+        return array_values(array_filter(array_unique(array_map(fn (string $name): string => $this->brandWords($name), $names))));
+    }
+
+    /**
+     * The words of a text, lowercased, without markup, echoes, years, the
+     * copyright sign and punctuation: "© {{ date('Y') }} Acme Inc." is
+     * "acme inc".
+     */
+    private function brandWords(string $text): string
+    {
+        $text = preg_replace('/<[^>]*>|\{\{.*?\}\}|&copy;?|©|\b\d{4}\b/u', ' ', $text);
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($text), -1, PREG_SPLIT_NO_EMPTY);
+
+        return implode(' ', $words);
+    }
+
+    /**
      * What the server needs from each candidate to judge it.
      *
      * @param  array<int, ScanCandidate>  $candidates
@@ -246,11 +282,19 @@ class ScanCommand extends Command
      */
     private function rawCandidates(array $candidates): array
     {
+        // The app's own name (a logo's alt text, "© 2026 Acme") is a brand,
+        // the same in every language.
+        $brands = $this->brands();
+        $candidates = array_values(array_filter(
+            $candidates,
+            fn (ScanCandidate $candidate): bool => ! in_array($this->brandWords($candidate->text), $brands, true),
+        ));
+
         // A file that is not valid UTF-8 would make the whole batch fail to
         // encode as JSON; invalid bytes are replaced instead.
         return array_map(fn (ScanCandidate $candidate): array => [
             'text' => mb_scrub($candidate->text, 'UTF-8'),
-            'file' => $candidate->file,
+            'file' => $this->getRelativePath($candidate->file),
             'line' => $candidate->line,
             'element_type' => $candidate->elementType,
             'file_type' => $candidate->fileType,
@@ -782,11 +826,22 @@ class ScanCommand extends Command
     }
 
     /**
-     * Get relative path from base path.
+     * The path relative to the app (resources/views/...), as it is sent to
+     * LangSyncer and stored there: the same on every machine, and resolved
+     * against base_path() again when the change is applied.
      */
     private function getRelativePath(string $path): string
     {
-        return str_replace(base_path().'/', '', $path);
+        // Scanned files come with symlinks resolved, so the base is too.
+        foreach (array_unique([base_path(), realpath(base_path()) ?: base_path()]) as $base) {
+            $base = rtrim($base, '/').'/';
+
+            if (str_starts_with($path, $base)) {
+                return substr($path, strlen($base));
+            }
+        }
+
+        return $path;
     }
 
     /**

@@ -113,14 +113,14 @@ test('php: comments are not scanned', function () {
 });
 
 test('php: a one-word sentence is still sent', function () {
-    $result = (new PhpScanner)->scanFile('app/Console/Commands/Cleanup.php', <<<'PHP'
+    $result = (new PhpScanner)->scanFile('app/Livewire/Cleanup.php', <<<'PHP'
         <?php
-        class Cleanup
+        class Cleanup extends Component
         {
-            public function handle()
+            public function cancel()
             {
-                $this->info('Cancelled.');
-                $this->info('Done!');
+                $state = 'Cancelled.';
+                session()->flash('status', 'Done!');
             }
         }
         PHP);
@@ -200,7 +200,8 @@ test('livewire: the class at the top of a single-file component is not read as t
 test('livewire: the class of a single-file component is scanned with the PHP rules', function () {
     $result = scanThroughSourceScanner('⚡household.blade.php', LIVEWIRE_COMPONENT);
 
-    expect(textsFound($result))->toContain('Dashboard', 'The owner cannot be renamed', 'Your household was saved')
+    expect(textsFound($result))->toContain('Dashboard', 'Your household was saved')
+        ->not->toContain('The owner cannot be renamed')
         ->not->toContain('teamName')
         ->not->toContain('required')
         ->not->toContain('owner')
@@ -451,4 +452,106 @@ test('php: keys with wildcards, regular expressions and SQL are not sent', funct
         PHP);
 
     expect(textsFound($result))->toBe(['Update your profile', 'Delete this dish?']);
+});
+
+test('blade: a code block is not text, inline code stays inside its sentence', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/tools/plural-tester.blade.php', <<<'BLADE'
+        <pre><code class="language-bash">curl --request POST \
+            --header "Accept: application/json"</code></pre>
+        <p>Press <kbd>Ctrl K</kbd> to search</p>
+        <p>Laravel's <code>trans_choice()</code> picks between forms.</p>
+        BLADE);
+
+    expect(textsFound($result))
+        ->not->toContain('curl --request POST \\')
+        ->not->toContain('Accept: application/json')
+        ->not->toContain('Ctrl K')
+        ->toContain('Press <kbd>Ctrl K</kbd> to search', "Laravel's <code>trans_choice()</code> picks between forms.");
+});
+
+test('blade: sections and stacks of styles and scripts are not text', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/demo/welcome.blade.php', <<<'BLADE'
+        @section('styles')
+            .door-form, .inline-form { margin: 0; }
+            .peek h3 { margin-top: 0; }
+        @endsection
+        @push('scripts')
+            if (p.price <= 0) return 'On request';
+        @endpush
+        <h1>Welcome to the demo</h1>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Welcome to the demo']);
+});
+
+test('blade: event handler attributes are JavaScript, their dialog texts are still found', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/livewire/account/orders.blade.php', <<<'BLADE'
+        <tr onmouseover="this.style.backgroundColor='var(--color-warm-bg)'" onmouseout="this.style.backgroundColor='transparent'">
+        <a onclick="return confirm('Are you sure you want to delete this file?')">Delete</a>
+        BLADE);
+
+    expect(textsFound($result))->toBe(['Are you sure you want to delete this file?', 'Delete']);
+});
+
+test('blade: quotes inside a paragraph are punctuation, not strings', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/legal/terms.blade.php', <<<'BLADE'
+        <p>By accessing or using the website ("Service"), you agree to these Terms ("Terms").</p>
+        <x-card title="Our terms" :description="'Read them carefully'" />
+        BLADE);
+
+    expect(textsFound($result))
+        ->toContain('Our terms', 'Read them carefully')
+        ->not->toContain('Service')
+        ->not->toContain('Terms');
+});
+
+test('the api docs scribe generates are not scanned', function () {
+    $directory = sys_get_temp_dir().'/translator-client-scribe-'.uniqid();
+    mkdir($directory.'/resources/views/scribe', 0755, true);
+    file_put_contents($directory.'/resources/views/scribe/index.blade.php', '<h1>Authenticating requests</h1>');
+    file_put_contents($directory.'/resources/views/home.blade.php', '<h1>Welcome home</h1>');
+
+    try {
+        $candidates = (new SourceScanner)->scanPaths([$directory.'/resources/views'])->candidates;
+
+        expect(array_map(fn (ScanCandidate $candidate): string => $candidate->text, $candidates))->toBe(['Welcome home']);
+    } finally {
+        unlink($directory.'/resources/views/scribe/index.blade.php');
+        unlink($directory.'/resources/views/home.blade.php');
+        rmdir($directory.'/resources/views/scribe');
+        rmdir($directory.'/resources/views');
+        rmdir($directory.'/resources');
+        rmdir($directory);
+    }
+});
+
+test('blade: text around echoes is sent whole, echoes included', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/tools/convert.blade.php', <<<'BLADE'
+        <h1>Convert {{ $from }} to {{ $to }}</h1>
+        <p>{{ $count }} new images</p>
+        <p>{{ __('Total') }}: {{ $count }} items</p>
+        BLADE);
+
+    expect(textsFound($result))
+        ->toContain('Convert {{ $from }} to {{ $to }}', '{{ $count }} new images')
+        ->not->toContain("{{ __('Total') }}: {{ \$count }} items");
+});
+
+test('blade: strings in a bound attribute spanning several lines are found', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/livewire/items-table.blade.php', <<<'BLADE'
+        <x-table-actions :items="array_filter([
+            $canEdit ? ['label' => 'Edit item', 'icon' => 'settings'] : null,
+        ])" />
+        BLADE);
+
+    expect(textsFound($result))->toContain('Edit item');
+});
+
+test('blade: the text of wire:confirm is found, other wire attributes are not', function () {
+    $result = (new BladeScanner)->scanFile('resources/views/livewire/timetable-status-control.blade.php', <<<'BLADE'
+        <flux:button wire:click="publish" wire:target="publish lessons" wire:confirm="Publish this timetable? Teachers see it at once.">Publish</flux:button>
+        BLADE);
+
+    expect(textsFound($result))->toContain('Publish this timetable? Teachers see it at once.', 'Publish')
+        ->not->toContain('publish lessons');
 });
